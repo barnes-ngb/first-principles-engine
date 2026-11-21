@@ -1,0 +1,428 @@
+/**
+ * "Ask for a change" — a second control on the Block Muncher card
+ * (LOCAL-VISION-005 C / LOCAL-VISION-007 slice 5).
+ *
+ * Play stays exactly what it was. This sits beneath it, and only where BOTH the
+ * build switch is on and this tablet holds a staff enrolment for this child; with
+ * the switch off (every ordinary deployment) it renders nothing at all and reads
+ * nothing.
+ *
+ * ── The flow a child sees ───────────────────────────────────────────────
+ * Two fixed questions (*What do you want to change?* / *How will you know it
+ * worked?*), typed or dictated with the browser's own dictation — never a
+ * recording sent anywhere. Then a REVIEW step shows exactly the two lines that
+ * would be posted and says, in plain words, that everyone can read them. Nothing
+ * leaves the tablet until the child taps **Send to public GitHub**. The review
+ * lines are their own fields: editing them never touches the child's own words,
+ * which are kept privately.
+ *
+ * ── Honest state ────────────────────────────────────────────────────────
+ * The card draws what the server actually says — saved, waiting, sending,
+ * building, held, failed, ready — and an idea that is already public but cannot
+ * build has its own held / failed wording that promises nothing: no automatic
+ * rebuild, no queue. Words survive every error, a reload and a profile switch.
+ *
+ * It writes no hours, no mastery and no usage of any kind.
+ */
+
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
+import Alert from '@mui/material/Alert'
+import Button from '@mui/material/Button'
+import Link from '@mui/material/Link'
+import Stack from '@mui/material/Stack'
+import TextField from '@mui/material/TextField'
+import Typography from '@mui/material/Typography'
+
+import {
+  ASK_PROMPT_HOW,
+  ASK_PROMPT_WANT,
+  ORIGINAL_MAX,
+  PUBLIC_PROBLEM_LINES,
+  checkPublicLine,
+  normalizePublicLine,
+  type AskView,
+  type PublicTextProblem,
+} from '../../../functions/src/shared/blockMuncherAskText'
+import { blockMuncherAskEnabled, readPending, type AskOwner } from './blockMuncherAskClient'
+import { keepWords, useBlockMuncherAsk } from './useBlockMuncherAsk'
+
+// Loaded only when the mic is first drawn, so a card that never opens the form
+// (and every deployment with the switch off) never pulls the voice module in.
+const VoiceInput = lazy(() => import('../../components/VoiceInput'))
+
+export interface BlockMuncherAskCardProps {
+  familyId: string
+  childId: string
+}
+
+export default function BlockMuncherAskCard({ familyId, childId }: BlockMuncherAskCardProps) {
+  if (!blockMuncherAskEnabled()) return null
+  // Keyed by owner: a different family or child is a different card with fresh
+  // state, so words typed for one can never be shown or sent for another.
+  return <AskInner key={`${familyId}\u0000${childId}`} familyId={familyId} childId={childId} />
+}
+
+const buttonSx = { textTransform: 'none', fontWeight: 700, minHeight: 56 } as const
+
+/** What the retry button says, by what the idea is waiting on. */
+function retryLabel(view: AskView): string {
+  switch (view.state) {
+    case 'waiting':
+      return 'Send to public GitHub'
+    case 'held':
+      return 'Try sending again'
+    case 'failed':
+      return 'Try again'
+    case 'sending':
+      return 'Check again'
+    case 'sent-held':
+      return 'Try starting the build'
+    default:
+      return 'Try again'
+  }
+}
+
+function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
+  const owner = useMemo<AskOwner>(() => ({ familyId, childId }), [familyId, childId])
+  const { entry, actions } = useBlockMuncherAsk(owner)
+  const view = entry.view
+
+  // Words: what this tablet already kept for this owner, else what the server did.
+  const kept = useMemo(() => readPending(owner), [owner])
+  const [want, setWant] = useState(kept?.want ?? '')
+  const [how, setHow] = useState(kept?.how ?? '')
+  const [publicWant, setPublicWant] = useState(kept?.publicWant ?? '')
+  const [publicHow, setPublicHow] = useState(kept?.publicHow ?? '')
+  const [step, setStep] = useState<'write' | 'review'>(kept?.publicWant ? 'review' : 'write')
+  const [open, setOpen] = useState(false)
+  /** The grown-up setup panel is its own thing, so finishing setup never opens the form. */
+  const [setupOpen, setSetupOpen] = useState(false)
+  const [code, setCode] = useState('')
+  /** The exact public lines last sent, so a refusal is shown against them only. */
+  const [sent, setSent] = useState<{ want: string; how: string } | null>(null)
+  /** The public text the review step last filled in on its own (so edits are noticed). */
+  const derived = useRef({ want: '', how: '' })
+
+  // A tablet that had nothing kept adopts the server's private copy once it
+  // arrives (a cleared browser, another visit) — never over words already typed.
+  const adopted = useRef(false)
+  if (!adopted.current && view?.originals && !want && !how) {
+    adopted.current = true
+    setWant(view.originals.want)
+    setHow(view.originals.how)
+    if (view.publicLines) {
+      setPublicWant(view.publicLines.want)
+      setPublicHow(view.publicLines.how)
+    }
+  }
+
+  const words = useCallback(
+    (next: Partial<{ want: string; how: string; publicWant: string; publicHow: string }> = {}) => ({
+      want,
+      how,
+      publicWant,
+      publicHow,
+      ...next,
+    }),
+    [want, how, publicWant, publicHow],
+  )
+
+  /** Keep every keystroke where a reload can find it. */
+  const remember = (next: Partial<{ want: string; how: string; publicWant: string; publicHow: string }>) => {
+    const w = words(next)
+    if (w.want || w.how || w.publicWant || w.publicHow) keepWords(owner, w)
+  }
+
+  const voiceProfile = useMemo(
+    // Always the browser's own dictation: the recording (Whisper) route is never
+    // selected here, so no audio can leave the tablet from this card.
+    () => ({ id: childId, voiceInputEnhanced: false }),
+    [childId],
+  )
+
+  // ── Not set up on this tablet ───────────────────────────────────────────
+  if (!entry.enrolled) {
+    return (
+      <Stack spacing={1}>
+        {entry.message && <Alert severity="warning">{entry.message}</Alert>}
+        {!setupOpen ? (
+          <Button size="small" onClick={() => setSetupOpen(true)} sx={{ textTransform: 'none', alignSelf: 'flex-start' }}>
+            Set up asking (grown-up)
+          </Button>
+        ) : (
+          <Stack spacing={1}>
+            <Typography variant="body2" color="text.secondary">
+              A grown-up types the setup code once. It only works on this tablet.
+            </Typography>
+            <TextField
+              label="Setup code"
+              size="small"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              autoComplete="off"
+              slotProps={{ htmlInput: { maxLength: 128, autoCapitalize: 'none', spellCheck: false } }}
+            />
+            <Button
+              variant="outlined"
+              disabled={entry.busy || code.trim().length < 32}
+              onClick={() => void actions.enroll(code)}
+              sx={buttonSx}
+            >
+              Set up this tablet
+            </Button>
+          </Stack>
+        )}
+      </Stack>
+    )
+  }
+
+  // ── An idea already in hand: say what is actually true of it ────────────
+  if (view && view.state !== 'saved') {
+    return (
+      <Stack spacing={1.5} aria-live="polite">
+        <Alert severity={view.state === 'ready' ? 'success' : view.state === 'building' || view.state === 'sending' || view.state === 'waiting' ? 'info' : 'warning'}>
+          {view.line}
+        </Alert>
+        {entry.message && <Alert severity="warning">{entry.message}</Alert>}
+        {view.publicLines && (
+          <Stack spacing={0.5} sx={{ pl: 1, borderLeft: 3, borderColor: 'divider' }}>
+            <Typography variant="caption" color="text.secondary">
+              What was posted for everyone to read
+            </Typography>
+            <Typography variant="body2">{view.publicLines.want}</Typography>
+            <Typography variant="body2">{view.publicLines.how}</Typography>
+            {view.issueUrl && (
+              <Link href={view.issueUrl} target="_blank" rel="noopener noreferrer" variant="body2">
+                See it on GitHub
+              </Link>
+            )}
+          </Stack>
+        )}
+        {view.state === 'ready' && view.previewUrl && (
+          <Button
+            component="a"
+            href={view.previewUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            variant="contained"
+            size="large"
+            fullWidth
+            sx={buttonSx}
+          >
+            Play my change
+          </Button>
+        )}
+        {view.canSend && (
+          <Button
+            variant="contained"
+            size="large"
+            fullWidth
+            disabled={entry.busy}
+            onClick={() => void actions.retry()}
+            sx={buttonSx}
+          >
+            {retryLabel(view)}
+          </Button>
+        )}
+        {(view.state === 'ready' || view.state === 'sent-failed') && (
+          <Button
+            variant="outlined"
+            size="large"
+            fullWidth
+            onClick={() => {
+              actions.startNew()
+              setWant('')
+              setHow('')
+              setPublicWant('')
+              setPublicHow('')
+              setStep('write')
+              adopted.current = true
+            }}
+            sx={buttonSx}
+          >
+            Ask for another change
+          </Button>
+        )}
+      </Stack>
+    )
+  }
+
+  // ── Closed ──────────────────────────────────────────────────────────────
+  if (!open && !want && !how) {
+    return (
+      <Button variant="outlined" size="large" fullWidth onClick={() => setOpen(true)} sx={buttonSx}>
+        Ask for a change
+      </Button>
+    )
+  }
+
+  // ── Review: exactly what would be public ────────────────────────────────
+  if (step === 'review') {
+    const wantCheck = checkPublicLine(publicWant)
+    const howCheck = checkPublicLine(publicHow)
+    // The server's refusal belongs to the exact text it refused: the moment a
+    // line is edited, the old refusal no longer applies and the line is re-checked.
+    const refused = {
+      want: sent && sent.want === publicWant ? entry.problems?.want : undefined,
+      how: sent && sent.how === publicHow ? entry.problems?.how : undefined,
+    }
+    const problems: { want?: PublicTextProblem; how?: PublicTextProblem } = {
+      ...(wantCheck.ok ? {} : { want: wantCheck.problem }),
+      ...(howCheck.ok ? {} : { how: howCheck.problem }),
+      ...(refused.want ? { want: refused.want } : {}),
+      ...(refused.how ? { how: refused.how } : {}),
+    }
+    const canSend = wantCheck.ok && howCheck.ok && !refused.want && !refused.how && !entry.busy
+    return (
+      <Stack spacing={1.5}>
+        <Alert severity="warning">
+          Everyone can read these lines on public GitHub. Check them before you send. Leave out names,
+          ages, phone numbers and places.
+        </Alert>
+        {entry.message && <Alert severity="error">{entry.message}</Alert>}
+        <TextField
+          label={ASK_PROMPT_WANT}
+          value={publicWant}
+          onChange={(e) => {
+            setPublicWant(e.target.value)
+            remember({ publicWant: e.target.value })
+          }}
+          multiline
+          minRows={2}
+          fullWidth
+          error={Boolean(problems.want)}
+          helperText={problems.want ? PUBLIC_PROBLEM_LINES[problems.want] : ' '}
+          slotProps={{ htmlInput: { maxLength: 400 } }}
+        />
+        <TextField
+          label={ASK_PROMPT_HOW}
+          value={publicHow}
+          onChange={(e) => {
+            setPublicHow(e.target.value)
+            remember({ publicHow: e.target.value })
+          }}
+          multiline
+          minRows={2}
+          fullWidth
+          error={Boolean(problems.how)}
+          helperText={problems.how ? PUBLIC_PROBLEM_LINES[problems.how] : ' '}
+          slotProps={{ htmlInput: { maxLength: 400 } }}
+        />
+        <Button
+          variant="contained"
+          size="large"
+          fullWidth
+          disabled={!canSend}
+          onClick={() => {
+            setSent({ want: publicWant, how: publicHow })
+            void actions.send(words())
+          }}
+          sx={buttonSx}
+        >
+          Send to public GitHub
+        </Button>
+        <Button
+          size="large"
+          fullWidth
+          onClick={() => {
+            // Leaving the review keeps the edited public lines AND the originals.
+            remember({})
+            setStep('write')
+          }}
+          sx={buttonSx}
+        >
+          Back to my words
+        </Button>
+      </Stack>
+    )
+  }
+
+  // ── Write ───────────────────────────────────────────────────────────────
+  const ready = want.trim().length > 0 && how.trim().length > 0
+  return (
+    <Stack spacing={1.5}>
+      {entry.message && <Alert severity="warning">{entry.message}</Alert>}
+      <Stack direction="row" spacing={1} alignItems="flex-start">
+        <TextField
+          label={ASK_PROMPT_WANT}
+          value={want}
+          onChange={(e) => {
+            setWant(e.target.value)
+            remember({ want: e.target.value })
+          }}
+          multiline
+          minRows={2}
+          fullWidth
+          slotProps={{ htmlInput: { maxLength: ORIGINAL_MAX } }}
+        />
+        <Suspense fallback={null}>
+          <VoiceInput
+            profile={voiceProfile}
+            sourceSurface="block-muncher-ask-want"
+            size="large"
+            onTranscript={(text) => {
+              const next = `${want} ${text}`.trim()
+              setWant(next)
+              remember({ want: next })
+            }}
+          />
+        </Suspense>
+      </Stack>
+      <Stack direction="row" spacing={1} alignItems="flex-start">
+        <TextField
+          label={ASK_PROMPT_HOW}
+          value={how}
+          onChange={(e) => {
+            setHow(e.target.value)
+            remember({ how: e.target.value })
+          }}
+          multiline
+          minRows={2}
+          fullWidth
+          slotProps={{ htmlInput: { maxLength: ORIGINAL_MAX } }}
+        />
+        <Suspense fallback={null}>
+          <VoiceInput
+            profile={voiceProfile}
+            sourceSurface="block-muncher-ask-how"
+            size="large"
+            onTranscript={(text) => {
+              const next = `${how} ${text}`.trim()
+              setHow(next)
+              remember({ how: next })
+            }}
+          />
+        </Suspense>
+      </Stack>
+      <Typography variant="caption" color="text.secondary">
+        Nothing is public yet. Next you will see exactly what would be posted.
+      </Typography>
+      <Button
+        variant="contained"
+        size="large"
+        fullWidth
+        disabled={!ready || entry.busy}
+        onClick={() => {
+          // Fill the review from the originals only where the child has not
+          // already edited the public lines themselves.
+          const nextWant = normalizePublicLine(want)
+          const nextHow = normalizePublicLine(how)
+          const wantUnedited = !publicWant || publicWant === derived.current.want
+          const howUnedited = !publicHow || publicHow === derived.current.how
+          const w = wantUnedited ? nextWant : publicWant
+          const h = howUnedited ? nextHow : publicHow
+          derived.current = { want: nextWant, how: nextHow }
+          setPublicWant(w)
+          setPublicHow(h)
+          remember({ publicWant: w, publicHow: h })
+          setStep('review')
+          // Keep the child's own words privately; a failed save loses nothing.
+          void actions.save(words({ publicWant: w, publicHow: h }))
+        }}
+        sx={buttonSx}
+      >
+        Look at what would be posted
+      </Button>
+    </Stack>
+  )
+}

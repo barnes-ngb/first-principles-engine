@@ -1,0 +1,365 @@
+/**
+ * The one tablet-side source for "Ask for a change" (LOCAL-VISION-007 slice 5).
+ *
+ * The Block Muncher card and the child's Today page both read THIS store, so they
+ * can never disagree about whether a change is ready. It is keyed by owner —
+ * family AND child — and that key is the whole of the stale-result guard:
+ *
+ *   • a response is written to the entry of the owner that ASKED, never to
+ *     whichever owner is on screen when it lands;
+ *   • a response about another child, or about another idea than the one this
+ *     tablet is working on, is dropped;
+ *   • a response that was started before a newer one has been applied is dropped,
+ *     so a slow poll cannot put an old state back over a newer one;
+ *   • when the family or child on screen changes, every other owner's rendered
+ *     state is thrown away (the words themselves stay in their owner-keyed slot).
+ *
+ * It holds only what the server last said, a fixed message, and a busy flag. The
+ * words a child is typing live with the card; the idea's id and words survive a
+ * reload in `blockMuncherAskClient`'s owner-keyed pending slot.
+ *
+ * Nothing here records hours, mastery, time or usage of any kind.
+ */
+
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
+
+import {
+  ASK_MESSAGES,
+  type AskView,
+  type PublicTextProblem,
+} from '../../../functions/src/shared/blockMuncherAskText'
+import {
+  askOwnerKey,
+  askServer,
+  blockMuncherAskEnabled,
+  clearEnrollment,
+  newRequestId,
+  readEnrollment,
+  readPending,
+  redeemEnrollment,
+  writePending,
+  clearPending,
+  type AskOwner,
+  type AskPending,
+} from './blockMuncherAskClient'
+
+export interface AskEntry {
+  /** Does this browser hold an enrolment for this owner? */
+  enrolled: boolean
+  /** Has the first answer about this owner come back? */
+  loaded: boolean
+  view: AskView | null
+  /** A tap's call is in flight. */
+  busy: boolean
+  /** A fixed sentence, or null. Never server text. */
+  message: string | null
+  problems: { want?: PublicTextProblem; how?: PublicTextProblem } | null
+}
+
+const EMPTY: AskEntry = {
+  enrolled: false,
+  loaded: false,
+  view: null,
+  busy: false,
+  message: null,
+  problems: null,
+}
+
+const entries = new Map<string, AskEntry>()
+const listeners = new Set<() => void>()
+const calls = new Map<string, { issued: number; applied: number }>()
+const emit = (): void => listeners.forEach((l) => l())
+
+function put(key: string, patch: Partial<AskEntry>): void {
+  entries.set(key, { ...(entries.get(key) ?? EMPTY), ...patch })
+  emit()
+}
+
+function ensure(owner: AskOwner): AskEntry {
+  const key = askOwnerKey(owner)
+  let entry = entries.get(key)
+  if (!entry) {
+    entry = { ...EMPTY, enrolled: readEnrollment(owner) !== null }
+    entries.set(key, entry) // no emit: a first read must not trigger a render
+  }
+  return entry
+}
+
+/** Throw away every OTHER owner's rendered state. */
+function activate(owner: AskOwner): void {
+  const key = askOwnerKey(owner)
+  let changed = false
+  for (const k of [...entries.keys()]) {
+    if (k !== key) {
+      entries.delete(k)
+      calls.delete(k)
+      changed = true
+    }
+  }
+  ensure(owner)
+  if (changed) emit()
+}
+
+const nextCall = (key: string): number => {
+  const c = calls.get(key) ?? { issued: 0, applied: 0 }
+  c.issued += 1
+  calls.set(key, c)
+  return c.issued
+}
+
+/** Apply one answer, if it is still about what this owner is doing. */
+function apply(
+  owner: AskOwner,
+  callId: number,
+  res: Awaited<ReturnType<typeof askServer>>,
+  expectedId: string | null,
+): void {
+  const key = askOwnerKey(owner)
+  const c = calls.get(key)
+  if (!c || callId < c.applied) return // a newer answer already landed
+  c.applied = callId
+  if (!entries.has(key)) return // the owner left the screen: nothing to update
+
+  const aboutThisOwner = (v: AskView | null): AskView | null => {
+    if (!v || v.childId !== owner.childId) return null
+    if (expectedId !== null && v.requestId !== expectedId) return null
+    return v
+  }
+
+  if (!res.ok) {
+    if (res.code === 'denied') {
+      // Revoked, expired, or never valid for this browser: say so, and stop asking.
+      clearEnrollment(owner)
+      put(key, {
+        enrolled: false,
+        loaded: true,
+        view: null,
+        busy: false,
+        message: ASK_MESSAGES.denied,
+        problems: null,
+      })
+      return
+    }
+    const keepView = aboutThisOwner(res.view ?? null)
+    put(key, {
+      loaded: true,
+      busy: false,
+      // A "not found" for an idea that exists only on this tablet is no error.
+      message: res.code === 'not-found' ? null : res.message,
+      problems: res.problems ?? null,
+      ...(keepView ? { view: keepView } : {}),
+    })
+    return
+  }
+  const view = aboutThisOwner(res.view)
+  // `load` with nothing current answers `view: null`; a wrong-owner or wrong-idea
+  // answer is dropped without clearing what is already on screen.
+  const dropped = res.view !== null && view === null
+  put(key, {
+    loaded: true,
+    busy: false,
+    message: null,
+    problems: null,
+    ...(dropped ? {} : { view }),
+  })
+}
+
+// ── Actions ─────────────────────────────────────────────────────────────────
+
+/** The server's current word on this owner's idea. */
+export async function refreshAsk(owner: AskOwner): Promise<void> {
+  const enr = readEnrollment(owner)
+  const key = askOwnerKey(owner)
+  if (!enr) {
+    put(key, { enrolled: false, loaded: true, view: null })
+    return
+  }
+  ensure(owner)
+  const pending = readPending(owner)
+  const id = nextCall(key)
+  const res = await askServer({
+    ...(pending ? { action: 'status', requestId: pending.requestId } : { action: 'load' }),
+    ...enr,
+  })
+  // Adopt the server's own idea when this tablet has none (a cleared browser, a
+  // second visit): the private save is what makes "load" mean something.
+  if (!pending && res.ok && res.view && res.view.childId === owner.childId) {
+    writePending(owner, {
+      requestId: res.view.requestId,
+      want: res.view.originals?.want ?? '',
+      how: res.view.originals?.how ?? '',
+      publicWant: res.view.publicLines?.want ?? '',
+      publicHow: res.view.publicLines?.how ?? '',
+    })
+  }
+  apply(owner, id, res, pending ? pending.requestId : null)
+}
+
+/** The pending idea, creating its id the first time words are kept. */
+export function keepWords(owner: AskOwner, words: Omit<AskPending, 'requestId'>): AskPending {
+  const existing = readPending(owner)
+  const next: AskPending = { requestId: existing?.requestId ?? newRequestId(), ...words }
+  writePending(owner, next)
+  return next
+}
+
+/** Save the child's own words privately on the server (originals only). */
+export async function saveAsk(owner: AskOwner, words: Omit<AskPending, 'requestId'>): Promise<void> {
+  const enr = readEnrollment(owner)
+  if (!enr) return
+  const key = askOwnerKey(owner)
+  ensure(owner)
+  const pending = keepWords(owner, words)
+  if (entries.get(key)?.busy) return
+  put(key, { busy: true })
+  const id = nextCall(key)
+  const res = await askServer({
+    action: 'save',
+    requestId: pending.requestId,
+    want: pending.want,
+    how: pending.how,
+    ...enr,
+  })
+  apply(owner, id, res, pending.requestId)
+}
+
+/** Send the confirmed public lines. One tap, one call; the server decides. */
+export async function sendAsk(owner: AskOwner, words: Omit<AskPending, 'requestId'>): Promise<void> {
+  const enr = readEnrollment(owner)
+  if (!enr) return
+  const key = askOwnerKey(owner)
+  ensure(owner)
+  // A second tap while the first is in flight is the same send, not another.
+  if (entries.get(key)?.busy) return
+  const pending = keepWords(owner, words)
+  put(key, { busy: true, message: null, problems: null })
+  const id = nextCall(key)
+  const res = await askServer({
+    action: 'submit',
+    requestId: pending.requestId,
+    want: pending.want,
+    how: pending.how,
+    publicWant: pending.publicWant,
+    publicHow: pending.publicHow,
+    ...enr,
+  })
+  apply(owner, id, res, pending.requestId)
+}
+
+/** Send again / try again / check again for the idea already in hand. */
+export async function retryAsk(owner: AskOwner): Promise<void> {
+  const enr = readEnrollment(owner)
+  const pending = readPending(owner)
+  if (!enr || !pending) return
+  const key = askOwnerKey(owner)
+  ensure(owner)
+  if (entries.get(key)?.busy) return
+  put(key, { busy: true, message: null, problems: null })
+  const id = nextCall(key)
+  const res = await askServer({ action: 'retry', requestId: pending.requestId, ...enr })
+  apply(owner, id, res, pending.requestId)
+}
+
+/** Walk away from a finished idea and start another. Clears the words, not the record. */
+export function startNewAsk(owner: AskOwner): void {
+  clearPending(owner)
+  const key = askOwnerKey(owner)
+  ensure(owner)
+  calls.delete(key)
+  put(key, { view: null, message: null, problems: null, busy: false })
+}
+
+/** Enrol this browser with a staff code. */
+export async function enrollAsk(owner: AskOwner, code: string): Promise<void> {
+  const key = askOwnerKey(owner)
+  ensure(owner)
+  if (entries.get(key)?.busy) return
+  put(key, { busy: true, message: null })
+  const res = await redeemEnrollment(owner, code)
+  if (res.ok && readEnrollment(owner)) {
+    put(key, { enrolled: true, busy: false, message: null })
+    await refreshAsk(owner)
+    return
+  }
+  put(key, { busy: false, message: res.ok ? ASK_MESSAGES.unavailable : res.message })
+}
+
+/** Test seam: forget everything held in memory. */
+export function resetBlockMuncherAskStoreForTests(): void {
+  entries.clear()
+  calls.clear()
+  emit()
+}
+
+// ── The hook ────────────────────────────────────────────────────────────────
+
+/** States that are still moving, so the tablet asks again now and then. */
+const POLLING = new Set(['sending', 'building'])
+const POLL_MS = 15_000
+
+export interface AskActions {
+  refresh: () => Promise<void>
+  save: (words: Omit<AskPending, 'requestId'>) => Promise<void>
+  send: (words: Omit<AskPending, 'requestId'>) => Promise<void>
+  retry: () => Promise<void>
+  startNew: () => void
+  enroll: (code: string) => Promise<void>
+}
+
+const subscribe = (l: () => void): (() => void) => {
+  listeners.add(l)
+  return () => {
+    listeners.delete(l)
+  }
+}
+
+/**
+ * `owner` is the family and child this tablet is acting FOR. Off (`enabled` false
+ * or no owner) the hook is inert: no storage read, no call, no timer.
+ */
+export function useBlockMuncherAsk(owner: AskOwner | null): { entry: AskEntry; actions: AskActions } {
+  const enabled = blockMuncherAskEnabled()
+  const familyId = enabled ? owner?.familyId : undefined
+  const childId = enabled ? owner?.childId : undefined
+  const scoped = useMemo<AskOwner | null>(
+    () => (familyId && childId ? { familyId, childId } : null),
+    [familyId, childId],
+  )
+
+  const entry = useSyncExternalStore(
+    subscribe,
+    () => (scoped ? ensure(scoped) : EMPTY),
+    () => EMPTY,
+  )
+
+  useEffect(() => {
+    if (!scoped) return
+    activate(scoped)
+    void refreshAsk(scoped)
+  }, [scoped])
+
+  const active = entry.enrolled && entry.view !== null && POLLING.has(entry.view.state)
+  useEffect(() => {
+    if (!scoped || !active) return
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') void refreshAsk(scoped)
+    }, POLL_MS)
+    return () => clearInterval(timer)
+  }, [scoped, active])
+
+  const actions = useMemo<AskActions>(
+    () => ({
+      refresh: () => (scoped ? refreshAsk(scoped) : Promise.resolve()),
+      save: (words) => (scoped ? saveAsk(scoped, words) : Promise.resolve()),
+      send: (words) => (scoped ? sendAsk(scoped, words) : Promise.resolve()),
+      retry: () => (scoped ? retryAsk(scoped) : Promise.resolve()),
+      startNew: () => {
+        if (scoped) startNewAsk(scoped)
+      },
+      enroll: (code) => (scoped ? enrollAsk(scoped, code) : Promise.resolve()),
+    }),
+    [scoped],
+  )
+
+  return { entry, actions }
+}

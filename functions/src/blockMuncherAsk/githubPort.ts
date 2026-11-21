@@ -1,0 +1,429 @@
+// ── The GitHub port for "Ask for a change" ───────────────────────────────────
+//
+// The service never touches the network. It is handed a `GitHubPort`, and every
+// test hands it a synthetic one. `createGitHubPort` is the real implementation a
+// deployment would use; it is the ONLY place that builds a request, and it
+// builds them only against fixed hosts:
+//
+//   • api.github.com            — Issues and read-only repository data
+//   • raw.githubusercontent.com — the published binary, size-capped
+//
+// Redirects are never followed (`redirect: "manual"`): a 3xx is a failure, so a
+// moved or hijacked address cannot carry a request somewhere unreviewed.
+//
+// ── How a failed WRITE is classified ────────────────────────────────────────
+// This is what makes "never a second POST" decidable:
+//   • `GhDefiniteError` — GitHub answered and refused (4xx). Nothing was created.
+//   • `GhAmbiguousError` — no answer, a 5xx, a redirect, a body that would not
+//     parse, or a timeout. The write MAY have happened.
+// Reads throw `GhAmbiguousError` for anything but a clean answer; the service
+// treats that as "unavailable" and fails closed.
+
+import {
+  API_ORIGIN,
+  BLOCK_MUNCHER_REPO,
+  RAW_MAX_BYTES,
+  RAW_ORIGIN,
+} from "./config.js";
+
+export interface GhUser {
+  login: string;
+  id: number;
+  type: string;
+}
+export interface GhIssue {
+  number: number;
+  id: number;
+  state: "open" | "closed";
+  title: string;
+  body: string | null;
+  user: GhUser;
+  labels: string[];
+  isPullRequest: boolean;
+}
+export interface GhComment {
+  id: number;
+  user: GhUser;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface GhPull {
+  number: number;
+  state: "open" | "closed";
+  merged: boolean;
+  headSha: string;
+  headRef: string;
+  headRepo: string | null;
+  baseRef: string;
+  baseRepo: string;
+}
+export interface GhEvent {
+  event: string;
+  label: string | null;
+  actor: { login: string; id: number } | null;
+  createdAt: string;
+}
+export interface GhRun {
+  createdAt: string;
+  status: string;
+}
+export type RawResult =
+  | { kind: "ok"; bytes: Uint8Array }
+  | { kind: "not-found" }
+  | { kind: "too-large" }
+  | { kind: "redirect" }
+  | { kind: "error" };
+
+export class GhDefiniteError extends Error {
+  constructor(readonly status: number) {
+    super(`github rejected the request (${status})`);
+    this.name = "GhDefiniteError";
+  }
+}
+export class GhAmbiguousError extends Error {
+  constructor(message = "github outcome unknown") {
+    super(message);
+    this.name = "GhAmbiguousError";
+  }
+}
+
+export type MarkerLookup =
+  | { kind: "found"; issue: GhIssue }
+  | { kind: "absent" }
+  | { kind: "unavailable" };
+
+export interface GitHubPort {
+  /** POST one issue. Throws `GhDefiniteError` or `GhAmbiguousError`. */
+  createIssue(input: { title: string; body: string }): Promise<GhIssue>;
+  /** Look for the bot's own issue carrying this marker. Read-only. */
+  findBotIssueByMarker(marker: string, sinceIso: string): Promise<MarkerLookup>;
+  /** `null` when the issue does not exist. */
+  getIssue(issueNumber: number): Promise<GhIssue | null>;
+  /** Add ONE label. Throws `GhDefiniteError` or `GhAmbiguousError`. */
+  addLabel(issueNumber: number, label: string): Promise<void>;
+  /** `null` when the list could not be read completely. */
+  listIssueEvents(issueNumber: number): Promise<GhEvent[] | null>;
+  /** `null` when the list could not be read completely. */
+  listIssueComments(issueNumber: number): Promise<GhComment[] | null>;
+  /** `null` when the pull request does not exist. */
+  getPull(pullNumber: number): Promise<GhPull | null>;
+  /** `complete: false` means the count cannot be trusted. */
+  listWorkflowRuns(sinceIso: string): Promise<{ complete: boolean; runs: GhRun[] }>;
+  /** Exact bytes of a public Raw URL, capped. Never follows a redirect. */
+  fetchRaw(url: string, maxBytes: number): Promise<RawResult>;
+}
+
+// ── The real implementation ─────────────────────────────────────────────────
+
+type FetchLike = (url: string, init?: Record<string, unknown>) => Promise<Response>;
+
+const REQUEST_TIMEOUT_MS = 12_000;
+const PAGE_LIMIT = 3;
+const PER_PAGE = 100;
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+function mapUser(v: unknown): GhUser {
+  if (!isRecord(v) || typeof v.login !== "string" || typeof v.id !== "number") {
+    throw new GhAmbiguousError("bad user");
+  }
+  return { login: v.login, id: v.id, type: typeof v.type === "string" ? v.type : "" };
+}
+
+export function mapIssue(v: unknown): GhIssue {
+  if (
+    !isRecord(v) ||
+    typeof v.number !== "number" ||
+    typeof v.id !== "number" ||
+    (v.state !== "open" && v.state !== "closed") ||
+    typeof v.title !== "string"
+  ) {
+    throw new GhAmbiguousError("bad issue");
+  }
+  const labels = Array.isArray(v.labels)
+    ? v.labels.map((l) => (isRecord(l) && typeof l.name === "string" ? l.name : typeof l === "string" ? l : ""))
+    : [];
+  return {
+    number: v.number,
+    id: v.id,
+    state: v.state,
+    title: v.title,
+    body: typeof v.body === "string" ? v.body : null,
+    user: mapUser(v.user),
+    labels: labels.filter((l) => l.length > 0),
+    isPullRequest: isRecord(v.pull_request),
+  };
+}
+
+function mapComment(v: unknown): GhComment {
+  if (
+    !isRecord(v) ||
+    typeof v.id !== "number" ||
+    typeof v.body !== "string" ||
+    typeof v.created_at !== "string" ||
+    typeof v.updated_at !== "string"
+  ) {
+    throw new GhAmbiguousError("bad comment");
+  }
+  return {
+    id: v.id,
+    user: mapUser(v.user),
+    body: v.body,
+    createdAt: v.created_at,
+    updatedAt: v.updated_at,
+  };
+}
+
+function mapPull(v: unknown): GhPull {
+  if (!isRecord(v) || typeof v.number !== "number" || (v.state !== "open" && v.state !== "closed")) {
+    throw new GhAmbiguousError("bad pull");
+  }
+  const head = isRecord(v.head) ? v.head : null;
+  const base = isRecord(v.base) ? v.base : null;
+  if (!head || !base || typeof head.sha !== "string" || typeof head.ref !== "string" || typeof base.ref !== "string") {
+    throw new GhAmbiguousError("bad pull refs");
+  }
+  const repoName = (r: unknown): string | null =>
+    isRecord(r) && typeof r.full_name === "string" ? r.full_name : null;
+  return {
+    number: v.number,
+    state: v.state,
+    merged: v.merged === true || typeof v.merged_at === "string",
+    headSha: head.sha,
+    headRef: head.ref,
+    headRepo: repoName(head.repo),
+    baseRef: base.ref,
+    baseRepo: repoName(base.repo) ?? "",
+  };
+}
+
+function mapEvent(v: unknown): GhEvent {
+  if (!isRecord(v) || typeof v.event !== "string" || typeof v.created_at !== "string") {
+    throw new GhAmbiguousError("bad event");
+  }
+  const actor =
+    isRecord(v.actor) && typeof v.actor.login === "string" && typeof v.actor.id === "number"
+      ? { login: v.actor.login, id: v.actor.id }
+      : null;
+  const label = isRecord(v.label) && typeof v.label.name === "string" ? v.label.name : null;
+  return { event: v.event, label, actor, createdAt: v.created_at };
+}
+
+/** A deadline for one request, with a fallback where `AbortSignal.timeout` is absent. */
+function timeoutSignal(ms: number): AbortSignal | undefined {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(ms);
+  }
+  if (typeof AbortController === "undefined") return undefined;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms) as unknown as { unref?: () => void };
+  timer.unref?.();
+  return controller.signal;
+}
+
+export interface GitHubPortOptions {
+  token: string;
+  botLogin: string;
+  workflowFile: string;
+  fetchImpl?: FetchLike;
+}
+
+export function createGitHubPort(options: GitHubPortOptions): GitHubPort {
+  const fetchImpl: FetchLike = options.fetchImpl ?? ((url, init) => fetch(url, init as RequestInit));
+  const repoPath = `/repos/${BLOCK_MUNCHER_REPO}`;
+
+  const send = async (
+    method: "GET" | "POST",
+    path: string,
+    body?: unknown,
+  ): Promise<{ status: number; json: unknown }> => {
+    let res: Response;
+    try {
+      res = await fetchImpl(`${API_ORIGIN}${path}`, {
+        method,
+        redirect: "manual",
+        signal: timeoutSignal(REQUEST_TIMEOUT_MS),
+        headers: {
+          Authorization: `Bearer ${options.token}`,
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          "User-Agent": "first-principles-engine-block-muncher-ask",
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    } catch {
+      throw new GhAmbiguousError("no answer");
+    }
+    if (res.status >= 300 && res.status < 400) throw new GhAmbiguousError("redirect");
+    if (res.status >= 500 || res.status === 408) throw new GhAmbiguousError("server");
+    let json: unknown = null;
+    try {
+      json = await res.json();
+    } catch {
+      json = null;
+    }
+    return { status: res.status, json };
+  };
+
+  /** A write's answer: 2xx is success, other 4xx is a clean refusal. */
+  const write = async (path: string, body: unknown): Promise<unknown> => {
+    const { status, json } = await send("POST", path, body);
+    if (status >= 200 && status < 300) {
+      if (json === null) throw new GhAmbiguousError("unreadable success");
+      return json;
+    }
+    throw new GhDefiniteError(status);
+  };
+
+  const read = async (path: string): Promise<{ status: number; json: unknown }> => {
+    const answer = await send("GET", path);
+    if (answer.status === 404) return answer;
+    if (answer.status < 200 || answer.status >= 300) throw new GhAmbiguousError("read refused");
+    if (answer.json === null) throw new GhAmbiguousError("unreadable read");
+    return answer;
+  };
+
+  const readPages = async (pathFor: (page: number) => string): Promise<unknown[] | null> => {
+    const out: unknown[] = [];
+    for (let page = 1; page <= PAGE_LIMIT; page += 1) {
+      const { status, json } = await read(pathFor(page));
+      if (status === 404 || !Array.isArray(json)) return null;
+      out.push(...json);
+      if (json.length < PER_PAGE) return out;
+    }
+    return null; // more pages than we are willing to trust
+  };
+
+  return {
+    async createIssue(input) {
+      return mapIssue(await write(`${repoPath}/issues`, { title: input.title, body: input.body }));
+    },
+
+    async findBotIssueByMarker(marker, sinceIso) {
+      try {
+        const rows = await readPages(
+          (page) =>
+            `${repoPath}/issues?creator=${encodeURIComponent(options.botLogin)}&state=all&sort=created&direction=desc&since=${encodeURIComponent(sinceIso)}&per_page=${PER_PAGE}&page=${page}`,
+        );
+        if (rows === null) return { kind: "unavailable" };
+        const hits = rows
+          .map(mapIssue)
+          .filter((i) => !i.isPullRequest && (i.body ?? "").includes(`Request: ${marker}`));
+        if (hits.length > 1) return { kind: "unavailable" };
+        return hits.length === 1 ? { kind: "found", issue: hits[0] } : { kind: "absent" };
+      } catch {
+        return { kind: "unavailable" };
+      }
+    },
+
+    async getIssue(issueNumber) {
+      const { status, json } = await read(`${repoPath}/issues/${issueNumber}`);
+      return status === 404 ? null : mapIssue(json);
+    },
+
+    async addLabel(issueNumber, label) {
+      await write(`${repoPath}/issues/${issueNumber}/labels`, { labels: [label] });
+    },
+
+    async listIssueEvents(issueNumber) {
+      try {
+        const rows = await readPages(
+          (page) => `${repoPath}/issues/${issueNumber}/events?per_page=${PER_PAGE}&page=${page}`,
+        );
+        return rows === null ? null : rows.map(mapEvent);
+      } catch {
+        return null;
+      }
+    },
+
+    async listIssueComments(issueNumber) {
+      try {
+        const rows = await readPages(
+          (page) => `${repoPath}/issues/${issueNumber}/comments?per_page=${PER_PAGE}&page=${page}`,
+        );
+        return rows === null ? null : rows.map(mapComment);
+      } catch {
+        return null;
+      }
+    },
+
+    async getPull(pullNumber) {
+      const { status, json } = await read(`${repoPath}/pulls/${pullNumber}`);
+      return status === 404 ? null : mapPull(json);
+    },
+
+    async listWorkflowRuns(sinceIso) {
+      const { json } = await read(
+        `${repoPath}/actions/workflows/${encodeURIComponent(options.workflowFile)}/runs?created=${encodeURIComponent(`>=${sinceIso}`)}&per_page=${PER_PAGE}`,
+      );
+      if (!isRecord(json) || !Array.isArray(json.workflow_runs) || typeof json.total_count !== "number") {
+        throw new GhAmbiguousError("bad runs");
+      }
+      const runs: GhRun[] = json.workflow_runs.map((r) => {
+        if (!isRecord(r) || typeof r.created_at !== "string" || typeof r.status !== "string") {
+          throw new GhAmbiguousError("bad run");
+        }
+        return { createdAt: r.created_at, status: r.status };
+      });
+      return { complete: json.total_count <= runs.length && runs.length < PER_PAGE, runs };
+    },
+
+    async fetchRaw(url, maxBytes) {
+      // Only the one fixed Raw host, only this repository, never a query.
+      if (
+        !url.startsWith(`${RAW_ORIGIN}/${BLOCK_MUNCHER_REPO}/`) ||
+        url.includes("?") ||
+        url.includes("#")
+      ) {
+        return { kind: "error" };
+      }
+      let res: Response;
+      try {
+        res = await fetchImpl(url, {
+          method: "GET",
+          redirect: "manual",
+          signal: timeoutSignal(REQUEST_TIMEOUT_MS),
+          headers: { "User-Agent": "first-principles-engine-block-muncher-ask" },
+        });
+      } catch {
+        return { kind: "error" };
+      }
+      if (res.status >= 300 && res.status < 400) return { kind: "redirect" };
+      if (res.status === 404) return { kind: "not-found" };
+      if (res.status !== 200 || !res.body) return { kind: "error" };
+      const declared = Number(res.headers.get("content-length"));
+      if (Number.isFinite(declared) && declared > maxBytes) return { kind: "too-large" };
+      // Read at most maxBytes + 1 so an unlabelled oversize body is caught.
+      const reader = res.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > maxBytes) {
+            await reader.cancel().catch(() => undefined);
+            return { kind: "too-large" };
+          }
+          chunks.push(value);
+        }
+      } catch {
+        return { kind: "error" };
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return { kind: "ok", bytes };
+    },
+  };
+}
+
+/** The cap the service passes; exported so the tests name the same number. */
+export const RAW_CAP = RAW_MAX_BYTES;
