@@ -65,7 +65,7 @@ export const PUBLIC_PROBLEM_LINES: Readonly<Record<PublicTextProblem, string>> =
 // and byte-order (U+FEFF) characters, plus C0/C1 controls other than ordinary
 // whitespace. Written as explicit escapes so the source holds no invisible text.
 // eslint-disable-next-line no-control-regex
-const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F​-‏‪-‮⁠-⁯﻿]/;
+const INVISIBLE = /[\u{0000}-\u{0008}\u{000B}\u{000C}\u{000E}-\u{001F}\u{007F}-\u{009F}\u{200B}-\u{200F}\u{202A}-\u{202E}\u{2060}-\u{206F}\u{FEFF}]/u;
 /** The ONLY characters a public line may contain. */
 const ALLOWED = /^[A-Za-z0-9 .,!?'’"“”:;()-]+$/;
 

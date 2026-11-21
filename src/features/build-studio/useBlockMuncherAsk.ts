@@ -67,7 +67,17 @@ const EMPTY: AskEntry = {
 
 const entries = new Map<string, AskEntry>()
 const listeners = new Set<() => void>()
-const calls = new Map<string, { issued: number; applied: number }>()
+/** One process-wide counter: ids and epochs are never reused, even across remounts. */
+let sequence = 0
+const calls = new Map<string, { epoch: number; applied: number }>()
+interface CallToken {
+  epoch: number
+  id: number
+}
+
+/** A fixed local sentence for a failure that cannot safely start an action. */
+export const ASK_LOCAL_STORAGE_MESSAGE =
+  'This tablet cannot keep your words safely right now, so nothing was sent. Please try again.'
 const emit = (): void => listeners.forEach((l) => l())
 
 function put(key: string, patch: Partial<AskEntry>): void {
@@ -100,25 +110,34 @@ function activate(owner: AskOwner): void {
   if (changed) emit()
 }
 
-const nextCall = (key: string): number => {
-  const c = calls.get(key) ?? { issued: 0, applied: 0 }
-  c.issued += 1
-  calls.set(key, c)
-  return c.issued
+const nextCall = (key: string): CallToken => {
+  let c = calls.get(key)
+  if (!c) {
+    sequence += 1
+    c = { epoch: sequence, applied: 0 }
+    calls.set(key, c)
+  }
+  sequence += 1
+  return { epoch: c.epoch, id: sequence }
+}
+
+/** Is this answer from the current view of the owner, and not older than one applied? */
+function isCurrent(key: string, token: CallToken): boolean {
+  const c = calls.get(key)
+  return !!c && c.epoch === token.epoch && token.id >= c.applied && entries.has(key)
 }
 
 /** Apply one answer, if it is still about what this owner is doing. */
 function apply(
   owner: AskOwner,
-  callId: number,
+  token: CallToken,
   res: Awaited<ReturnType<typeof askServer>>,
   expectedId: string | null,
 ): void {
   const key = askOwnerKey(owner)
-  const c = calls.get(key)
-  if (!c || callId < c.applied) return // a newer answer already landed
-  c.applied = callId
-  if (!entries.has(key)) return // the owner left the screen: nothing to update
+  if (!isCurrent(key, token)) return // a remount or a newer answer got there first
+  const c = calls.get(key)!
+  c.applied = token.id
 
   const aboutThisOwner = (v: AskView | null): AskView | null => {
     if (!v || v.childId !== owner.childId) return null
@@ -147,7 +166,12 @@ function apply(
       // A "not found" for an idea that exists only on this tablet is no error.
       message: res.code === 'not-found' ? null : res.message,
       problems: res.problems ?? null,
-      ...(keepView ? { view: keepView } : {}),
+      ...(keepView
+        ? { view: keepView }
+        : // An accepted answer that cannot confirm Ready must not leave it advertised.
+          entries.get(key)?.view?.state === 'ready'
+          ? { view: null }
+          : {}),
     })
     return
   }
@@ -185,6 +209,9 @@ export async function refreshAsk(owner: AskOwner): Promise<void> {
   // second visit): the private save is what makes "load" mean something.
   // …but only if nothing was typed while the answer was on its way: the server's
   // copy must never overwrite words this tablet kept in the meantime.
+  // A reply from an earlier view of this owner, or older than one already applied,
+  // touches neither the store nor local storage.
+  if (!isCurrent(key, id)) return
   if (!pending && !readPending(owner) && res.ok && res.view && res.view.childId === owner.childId) {
     writePending(owner, {
       requestId: res.view.requestId,
@@ -199,10 +226,22 @@ export async function refreshAsk(owner: AskOwner): Promise<void> {
 
 /** The pending idea, creating its id the first time words are kept. */
 export function keepWords(owner: AskOwner, words: Omit<AskPending, 'requestId'>): AskPending {
+  return keepWordsChecked(owner, words).pending
+}
+
+/**
+ * Like `keepWords`, but also says whether the request id is durably bound on this
+ * tablet: true if an id was already stored (the new words may still fail to save
+ * without losing the id) or the fresh one was written and read back.
+ */
+function keepWordsChecked(
+  owner: AskOwner,
+  words: Omit<AskPending, 'requestId'>,
+): { pending: AskPending; idDurable: boolean } {
   const existing = readPending(owner)
   const next: AskPending = { requestId: existing?.requestId ?? newRequestId(), ...words }
-  writePending(owner, next)
-  return next
+  const written = writePending(owner, next)
+  return { pending: next, idDurable: written || existing !== null }
 }
 
 /** Save the child's own words privately on the server (originals only). */
@@ -211,8 +250,12 @@ export async function saveAsk(owner: AskOwner, words: Omit<AskPending, 'requestI
   if (!enr) return
   const key = askOwnerKey(owner)
   ensure(owner)
-  const pending = keepWords(owner, words)
   if (entries.get(key)?.busy) return
+  const { pending, idDurable } = keepWordsChecked(owner, words)
+  if (!idDurable) {
+    put(key, { message: ASK_LOCAL_STORAGE_MESSAGE })
+    return
+  }
   put(key, { busy: true })
   const id = nextCall(key)
   const res = await askServer({
@@ -233,7 +276,12 @@ export async function sendAsk(owner: AskOwner, words: Omit<AskPending, 'requestI
   ensure(owner)
   // A second tap while the first is in flight is the same send, not another.
   if (entries.get(key)?.busy) return
-  const pending = keepWords(owner, words)
+  const { pending, idDurable } = keepWordsChecked(owner, words)
+  if (!idDurable) {
+    // No durable request id means a lost answer could not be recovered: send nothing.
+    put(key, { message: ASK_LOCAL_STORAGE_MESSAGE, problems: null })
+    return
+  }
   put(key, { busy: true, message: null, problems: null })
   const id = nextCall(key)
   const res = await askServer({

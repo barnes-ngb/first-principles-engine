@@ -83,14 +83,6 @@ function readJson(key: string): unknown {
   }
 }
 
-function writeJson(key: string, value: unknown): void {
-  try {
-    store()?.setItem(key, JSON.stringify(value))
-  } catch {
-    // Storage full or refused: the in-memory copy still works for this visit.
-  }
-}
-
 function remove(key: string): void {
   try {
     store()?.removeItem(key)
@@ -126,8 +118,21 @@ export function readPending(owner: AskOwner): AskPending | null {
   }
 }
 
-export function writePending(owner: AskOwner, pending: AskPending): void {
-  writeJson(slot('pending', owner), pending)
+/** True only if the exact value is durably readable back afterwards. */
+function writeVerified(key: string, value: unknown): boolean {
+  try {
+    const s = store()
+    if (!s) return false
+    const raw = JSON.stringify(value)
+    s.setItem(key, raw)
+    return s.getItem(key) === raw
+  } catch {
+    return false
+  }
+}
+
+export function writePending(owner: AskOwner, pending: AskPending): boolean {
+  return writeVerified(slot('pending', owner), pending)
 }
 
 export function clearPending(owner: AskOwner): void {
@@ -228,16 +233,21 @@ export async function askServer(data: Record<string, unknown>): Promise<AskRespo
  */
 export async function redeemEnrollment(owner: AskOwner, code: string): Promise<AskResponse> {
   let credential = ''
-  const held = store()?.getItem(slot('redeem', owner)) ?? null
+  let held: string | null = null
+  try {
+    held = store()?.getItem(slot('redeem', owner)) ?? null
+  } catch {
+    return unavailable
+  }
   if (held && HEX64.test(held)) credential = held
   else {
     try {
       credential = randomHex(32)
-    } catch {
-      return unavailable
-    }
-    try {
-      store()?.setItem(slot('redeem', owner), credential)
+      const s = store()
+      if (!s) return unavailable
+      s.setItem(slot('redeem', owner), credential)
+      // Must be durably present BEFORE the one-use call; otherwise make no call.
+      if (s.getItem(slot('redeem', owner)) !== credential) return unavailable
     } catch {
       // Without a place to keep it the repeat could not be the same one: stop.
       return unavailable
@@ -250,7 +260,15 @@ export async function redeemEnrollment(owner: AskOwner, code: string): Promise<A
     deviceCredential: credential,
   })
   if (res.ok && res.enrollment && res.enrollment.childId === owner.childId && HEX64.test(res.enrollment.grantId)) {
-    writeJson(slot('enroll', owner), { grantId: res.enrollment.grantId, deviceCredential: credential })
+    const grant = { grantId: res.enrollment.grantId, deviceCredential: credential }
+    const saved =
+      writeVerified(slot('enroll', owner), grant) &&
+      readEnrollment(owner)?.grantId === grant.grantId &&
+      readEnrollment(owner)?.deviceCredential === credential
+    if (!saved) {
+      // Keep the original credential so the same scoped retry can recover the grant.
+      return unavailable
+    }
     remove(slot('redeem', owner))
   } else if (!res.ok && res.code === 'denied') {
     // A clean no: the next attempt (a different code) starts from a new credential.
