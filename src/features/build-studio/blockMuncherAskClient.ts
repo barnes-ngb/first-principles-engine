@@ -18,8 +18,10 @@
  * *offered* the card; the server re-checks the grant, the family and the device
  * credential on every single call.
  *
- * No audio ever passes through here: dictation is the browser's own, done on the
- * tablet, and only the typed or dictated TEXT is sent.
+ * No audio ever passes through here: dictation is the browser's own speech
+ * recognition (whatever the browser does with the sound is the browser's business,
+ * and this app does not claim it stays on the device), and only the typed or
+ * dictated TEXT is passed to this app's endpoint.
  */
 
 import {
@@ -177,6 +179,8 @@ async function callableTransport(data: Record<string, unknown>): Promise<AskResp
 
 const unavailable: AskResponse = { ok: false, code: 'unavailable', message: ASK_MESSAGES.unavailable }
 
+const ISSUE_URL = /^https:\/\/github\.com\/barnes-ngb\/block-muncher\/issues\/[1-9][0-9]{0,8}$/
+
 /** Keep only a view that is well formed and carries a link only if it is a preview. */
 function acceptView(view: unknown): AskView | null {
   if (!isRecord(view)) return null
@@ -185,12 +189,12 @@ function acceptView(view: unknown): AskView | null {
   const v = view as unknown as AskView
   return {
     ...v,
-    // A link that is not exactly the one reviewed shape is never drawn.
-    previewUrl: isPreviewUrl(v.previewUrl) ? v.previewUrl : null,
+    // A link is drawn only for a Ready answer, and only if it is EXACTLY the one
+    // canonical shape: the fixed Pages origin and `/block-muncher/preview/` path,
+    // `?commit=<40 hex>&sha256=<64 hex>` in that order, nothing else.
+    previewUrl: v.state === 'ready' && isPreviewUrl(v.previewUrl) ? v.previewUrl : null,
     issueUrl:
-      typeof v.issueUrl === 'string' && v.issueUrl.startsWith('https://github.com/barnes-ngb/block-muncher/issues/')
-        ? v.issueUrl
-        : null,
+      typeof v.issueUrl === 'string' && ISSUE_URL.test(v.issueUrl) ? v.issueUrl : null,
   }
 }
 

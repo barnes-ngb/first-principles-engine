@@ -47,7 +47,7 @@ import {
 import { askServer, readPending, setAskTransportForTests } from './blockMuncherAskClient'
 import BlockMuncherAskCard from './BlockMuncherAskCard'
 import BlockMuncherReadyCard from './BlockMuncherReadyCard'
-import { resetBlockMuncherAskStoreForTests } from './useBlockMuncherAsk'
+import { refreshAsk, resetBlockMuncherAskStoreForTests } from './useBlockMuncherAsk'
 
 const FAMILY = 'fam1'
 const GRANT_1 = 'a'.repeat(64)
@@ -55,8 +55,12 @@ const GRANT_2 = 'c'.repeat(64)
 const DEVICE = 'b'.repeat(64)
 const COMMIT_60 = 'd'.repeat(40)
 const COMMIT_70 = 'e'.repeat(40)
-const PREVIEW_60 = `https://barnes-ngb.github.io/block-muncher/previews/pr-60-${COMMIT_60}/`
-const PREVIEW_70 = `https://barnes-ngb.github.io/block-muncher/previews/pr-70-${COMMIT_70}/`
+const DIGEST_60 = '1'.repeat(64)
+const DIGEST_70 = '2'.repeat(64)
+// The one canonical preview shape the game publishes: fixed origin and path, the
+// two query keys in this order, a 40-hex commit and a 64-hex SHA-256.
+const PREVIEW_60 = `https://barnes-ngb.github.io/block-muncher/preview/?commit=${COMMIT_60}&sha256=${DIGEST_60}`
+const PREVIEW_70 = `https://barnes-ngb.github.io/block-muncher/preview/?commit=${COMMIT_70}&sha256=${DIGEST_70}`
 
 const enrolKey = (child: string) => `fpe.bmAsk.enroll.v1:${FAMILY}:${child}`
 const pendingKey = (child: string) => `fpe.bmAsk.pending.v1:${FAMILY}:${child}`
@@ -465,6 +469,14 @@ describe('stale identity: another child, another idea, another link', () => {
       'http://barnes-ngb.github.io/block-muncher/x/',
       'https://barnes-ngb.github.io/block-muncher/x/?next=https://evil.example',
       'javascript:alert(1)',
+      // The old guessed layout, and every near miss of the real one:
+      `https://barnes-ngb.github.io/block-muncher/previews/pr-60-${COMMIT_60}/`,
+      `https://barnes-ngb.github.io/block-muncher/preview/?sha256=${DIGEST_60}&commit=${COMMIT_60}`,
+      `${PREVIEW_60}&next=https://evil.example`,
+      `${PREVIEW_60}#fragment`,
+      PREVIEW_60.replace('barnes-ngb.github.io', 'barnes-ngb.github.io.evil.example'),
+      PREVIEW_60.replace(COMMIT_60, COMMIT_60.slice(0, 12)),
+      PREVIEW_60.replace(DIGEST_60, 'A'.repeat(64)),
     ]) {
       const res = await spoofed(bad)
       expect(res.ok && res.view?.previewUrl).toBeNull()
@@ -472,6 +484,14 @@ describe('stale identity: another child, another idea, another link', () => {
     }
     const good = await spoofed(PREVIEW_60)
     expect(good.ok && good.view?.previewUrl).toBe(PREVIEW_60)
+
+    // A link on an answer that is not Ready is never carried at all.
+    setAskTransportForTests(async () => ({
+      ok: true,
+      view: view({ state: 'building', line: ASK_STATE_LINES.building, previewUrl: PREVIEW_60 }),
+    }))
+    const early = await askServer({ action: 'status' })
+    expect(early.ok && early.view?.previewUrl).toBeNull()
   })
 
   it('shows our own sentence for a failure, never text the server (or a proxy) sent', async () => {
@@ -570,5 +590,125 @@ describe("Today: the same scoped source", () => {
     expect(second).toHaveAttribute('href', PREVIEW_70)
     expect(PREVIEW_60).not.toBe(PREVIEW_70)
     expect(within(document.body).getAllByRole('link')).toHaveLength(1)
+  })
+})
+
+describe('the words: derived from the stored or server draft until the child edits', () => {
+  const SERVER = { want: 'server want', how: 'server how' }
+  const savedView = (over: Partial<AskView> = {}) =>
+    view({ requestId: '7'.repeat(32), originals: SERVER, ...over })
+
+  it('fills untouched fields from the private server copy once it arrives', async () => {
+    enrol()
+    transport(() => ({ ok: true, view: savedView() }))
+    const { container } = render(card())
+    expect(await screen.findByLabelText(ASK_PROMPT_WANT)).toHaveValue('server want')
+    expect(screen.getByLabelText(ASK_PROMPT_HOW)).toHaveValue('server how')
+    // Dictation is described as the browser's, never as an on-device-only promise.
+    expect(container.textContent ?? '').not.toMatch(/on[- ]device|stays on this tablet/i)
+  })
+
+  it('keeps what the child typed when the server copy resolves late, and fills only the rest', async () => {
+    enrol()
+    const user = userEvent.setup()
+    let release: (r: AskResponse) => void = () => undefined
+    transport(() => new Promise<AskResponse>((resolve) => (release = resolve)))
+    render(card())
+    await user.click(await screen.findByRole('button', { name: 'Ask for a change' }))
+    await user.type(screen.getByLabelText(ASK_PROMPT_WANT), 'my typed words')
+    const typedId = readPending({ familyId: FAMILY, childId: 'c1' })?.requestId
+    await act(async () => {
+      release({ ok: true, view: savedView() })
+    })
+    expect(screen.getByLabelText(ASK_PROMPT_WANT)).toHaveValue('my typed words')
+    expect(screen.getByLabelText(ASK_PROMPT_HOW)).toHaveValue('server how')
+    // The late answer never overwrote what this tablet kept, nor its idea id.
+    const kept = readPending({ familyId: FAMILY, childId: 'c1' })
+    expect(kept?.want).toBe('my typed words')
+    expect(kept?.requestId).toBe(typedId)
+  })
+
+  it('treats an explicit clear as an edit: it stays cleared, however the server copy refreshes', async () => {
+    enrol()
+    const user = userEvent.setup()
+    localStorage.setItem(
+      pendingKey('c1'),
+      JSON.stringify({ requestId: '8'.repeat(32), want: 'stored want', how: 'stored how', publicWant: '', publicHow: '' }),
+    )
+    transport(() => ({ ok: true, view: savedView({ requestId: '8'.repeat(32) }) }))
+    render(card())
+    const want = await screen.findByLabelText(ASK_PROMPT_WANT)
+    expect(want).toHaveValue('stored want')
+    await user.clear(want)
+    expect(screen.getByLabelText(ASK_PROMPT_WANT)).toHaveValue('')
+    await act(async () => {
+      await refreshAsk({ familyId: FAMILY, childId: 'c1' })
+    })
+    expect(screen.getByLabelText(ASK_PROMPT_WANT)).toHaveValue('') // not refilled from the server
+    expect(screen.getByLabelText(ASK_PROMPT_HOW)).toHaveValue('stored how')
+  })
+
+  it('resets on an owner switch, and brings each owner back to their own stored words', async () => {
+    enrol('c1', GRANT_1)
+    enrol('c2', GRANT_2)
+    const user = userEvent.setup()
+    transport(() => none)
+    const { rerender } = render(card('c1'))
+    await user.click(await screen.findByRole('button', { name: 'Ask for a change' }))
+    await user.type(screen.getByLabelText(ASK_PROMPT_WANT), 'words for the first child')
+    rerender(card('c2'))
+    // Nothing typed for c1 is shown, kept or sendable for c2.
+    expect(await screen.findByRole('button', { name: 'Ask for a change' })).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('words for the first child')).not.toBeInTheDocument()
+    expect(readPending({ familyId: FAMILY, childId: 'c2' })).toBeNull()
+    rerender(card('c1'))
+    expect(await screen.findByLabelText(ASK_PROMPT_WANT)).toHaveValue('words for the first child')
+  })
+})
+
+describe('a Ready link is not forever', () => {
+  const SENT = { want: 'Make it faster.', how: 'It moves faster.' }
+
+  it('draws the link taken away, on the card and on Today, when the server later says it moved', async () => {
+    enrol()
+    let moved = false
+    transport(() => ({
+      ok: true,
+      view: moved
+        ? view({ requestId: '9'.repeat(32), state: 'sent-failed', line: ASK_STATE_LINES.moved, publicLines: SENT })
+        : view({
+            requestId: '9'.repeat(32),
+            state: 'ready',
+            line: ASK_STATE_LINES.ready,
+            publicLines: SENT,
+            previewUrl: PREVIEW_60,
+          }),
+    }))
+    render(
+      <>
+        {card()}
+        <BlockMuncherReadyCard familyId={FAMILY} childId="c1" />
+      </>,
+    )
+    await waitFor(() => expect(screen.getAllByRole('link', { name: 'Play my change' })).toHaveLength(2))
+    moved = true
+    await act(async () => {
+      await refreshAsk({ familyId: FAMILY, childId: 'c1' })
+    })
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Play my change' })).not.toBeInTheDocument())
+    expect(screen.getByText(ASK_STATE_LINES.moved)).toBeInTheDocument()
+    // No promise of a rebuild.
+    expect(screen.queryByText(/we will (rebuild|retry)|automatic(ally)? (rebuild|retry)/i)).not.toBeInTheDocument()
+  })
+
+  it('shows a stale answer as "checking", with no link, until the server confirms it again', async () => {
+    enrol()
+    transport(() => ({
+      ok: true,
+      view: view({ requestId: 'a'.repeat(32), state: 'building', line: ASK_STATE_LINES.rechecking, publicLines: SENT }),
+    }))
+    render(<BlockMuncherReadyCard familyId={FAMILY} childId="c1" />)
+    await act(async () => undefined)
+    await waitFor(() => expect(screen.queryByRole('link')).not.toBeInTheDocument())
   })
 })

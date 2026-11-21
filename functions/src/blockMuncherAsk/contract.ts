@@ -9,26 +9,35 @@
 //   3. the URLs a verified result is allowed to produce.
 //
 // ── Status of (2) and (3) ───────────────────────────────────────────────────
-// The comment shape below is this app's side of the contract, written from the
-// run-prompt. The game repository and its workflow were not readable in the run
-// that wrote this, so the workflow must be checked against `RESULT_COMMENT_LINES`
-// and the path templates in the server configuration BEFORE the feature is
-// turned on. Until they agree the result is simply never accepted — the check is
-// strict and fails closed, so a mismatch shows as "building" and then "the build
-// did not finish", never as a wrong link.
+// Verified against the game's default branch at commit
+// 28ef35d4a567db0d24b088bdb4d7b3e5f967765f. The workflow writes ONE issue comment
+// of this exact shape on success (numbers, hashes and the three bullets vary):
+//
+//   A proposed change is open for an owner to review: https://github.com/barnes-ngb/block-muncher/pull/<pr>
+//   Preview: https://barnes-ngb.github.io/block-muncher/preview/?commit=<40 hex>&sha256=<64 hex>
+//   <blank line>
+//   Automatic description of the intended change; it is unreviewed and may not match the code. Check the preview and the diff.
+//   - <plain bullet>
+//   - <plain bullet>
+//   - <plain bullet>
+//
+// The comment names NO issue number. Its owner is established by where it was
+// read — the comments endpoint of the one issue this app filed — and by the pull
+// request it names being the branch `claude/kid-request-issue-<issue>` of the
+// game repository itself. The note and the three bullets describe the change to
+// people; they are only shape-checked, never trusted as a readiness signal, and
+// never copied out to any other service or to the child's screen.
 
 import {
   ASK_PROMPT_HOW,
   ASK_PROMPT_WANT,
+  buildPreviewUrl,
   isPreviewUrl,
 } from "../shared/blockMuncherAskText.js";
 import {
   BLOCK_MUNCHER_REPO,
   ISSUES_WEB_BASE,
-  PAGES_ORIGIN,
   RAW_ORIGIN,
-  expandTemplate,
-  type BlockMuncherConfig,
 } from "./config.js";
 import { MARKER_PATTERN } from "./ids.js";
 
@@ -74,56 +83,64 @@ export function issueWebUrl(issueNumber: number): string {
 
 // ── The result comment ──────────────────────────────────────────────────────
 
-/** The marker that makes a comment a candidate result at all. */
-export const RESULT_COMMENT_MARKER = "<!-- block-muncher-kid-request-result v1 -->";
+/** The fixed first sentence, and the fixed note that follows the preview line. */
+export const RESULT_LEAD = "A proposed change is open for an owner to review: ";
+export const RESULT_NOTE =
+  "Automatic description of the intended change; it is unreviewed and may not match the code. Check the preview and the diff.";
 
 /**
- * The whole comment, line by line. Nothing else is allowed in the body: an edit
- * that appends a line, a different link, or a second result is a different body.
+ * A plain bullet: words and simple punctuation only, no leading or trailing
+ * space, no markup characters, bounded. Anything else makes the whole comment
+ * malformed rather than being half-believed.
  */
-export const RESULT_COMMENT_LINES = [
-  RESULT_COMMENT_MARKER,
-  "Preview ready for issue #<issue>.",
-  "Pull request: #<pr>",
-  "Commit: <40 lowercase hex>",
-  "SHA-256: <64 lowercase hex>",
-] as const;
+const BULLET = String.raw`[A-Za-z0-9](?:[A-Za-z0-9 .,;:!?'"%+=()-]{0,238}[A-Za-z0-9.!?)'"])?`;
 
-const RESULT_COMMENT =
-  /^<!-- block-muncher-kid-request-result v1 -->\nPreview ready for issue #([1-9][0-9]{0,8})\.\nPull request: #([1-9][0-9]{0,8})\nCommit: ([0-9a-f]{40})\nSHA-256: ([0-9a-f]{64})\n?$/;
+const RESULT_COMMENT = new RegExp(
+  "^" +
+    "A proposed change is open for an owner to review: https://github\\.com/barnes-ngb/block-muncher/pull/([1-9][0-9]{0,8})\\n" +
+    "Preview: https://barnes-ngb\\.github\\.io/block-muncher/preview/\\?commit=([0-9a-f]{40})&sha256=([0-9a-f]{64})\\n" +
+    "\\n" +
+    "Automatic description of the intended change; it is unreviewed and may not match the code\\. Check the preview and the diff\\.\\n" +
+    `- (${BULLET})\\n- (${BULLET})\\n- (${BULLET})` +
+    "\\n?$",
+);
+
+/** A link-like or address-like bullet is refused even though its characters pass. */
+const LINKISH = /https?:|www\.|:\/\/|@/i;
 
 export interface ParsedResult {
-  issue: number;
   pr: number;
   commit: string;
   sha256: string;
 }
 
+/**
+ * Strictly parse the comment. CRLF is read as LF (one consistent rule, applied to
+ * the whole body); a lone CR, a different link, a changed note, an extra or
+ * missing line, or a bullet that is not plain makes the body `null`. Only the
+ * pull request number and the two hashes are returned — never the prose.
+ */
 export function parseResultComment(body: string): ParsedResult | null {
   const m = RESULT_COMMENT.exec(body.replace(/\r\n/g, "\n"));
   if (!m) return null;
-  return { issue: Number(m[1]), pr: Number(m[2]), commit: m[3], sha256: m[4] };
+  if ([m[4], m[5], m[6]].some((bullet) => LINKISH.test(bullet))) return null;
+  return { pr: Number(m[1]), commit: m[2], sha256: m[3] };
 }
 
-/** Does a body CLAIM to be a result, whether or not it is well formed? */
-export const claimsToBeResult = (body: string): boolean => body.includes("block-muncher-kid-request-result");
+/** Does a body CLAIM to be the workflow's result, whether or not it is well formed? */
+export const claimsToBeResult = (body: string): boolean => body.includes(RESULT_LEAD);
 
 // ── URLs ────────────────────────────────────────────────────────────────────
 
-export function branchFor(config: BlockMuncherConfig, issue: number): string {
-  return expandTemplate(config.branchTemplate, { issue });
-}
-
 /** The exact public Raw URL of the binary at the verified commit. */
-export function rawUrlFor(config: BlockMuncherConfig, r: ParsedResult): string {
-  const path = expandTemplate(config.rawPathTemplate, { issue: r.issue, pr: r.pr, sha: r.commit });
-  return `${RAW_ORIGIN}/${BLOCK_MUNCHER_REPO}/${r.commit}/${path}`;
+export function rawUrlFor(r: ParsedResult): string {
+  if (!/^[0-9a-f]{40}$/.test(r.commit)) throw new Error("bad commit");
+  return `${RAW_ORIGIN}/${BLOCK_MUNCHER_REPO}/${r.commit}/assets/js/binary.js`;
 }
 
-/** The canonical Pages URL — built from verified numbers, never reflected. */
-export function previewUrlFor(config: BlockMuncherConfig, r: ParsedResult): string {
-  return `${PAGES_ORIGIN}${expandTemplate(config.pagesPathTemplate, { issue: r.issue, pr: r.pr, sha: r.commit })}`;
-}
+/** The canonical Pages URL — built afresh from the two hex tokens, never reflected. */
+export const previewUrlFor = (r: { commit: string; sha256: string }): string =>
+  buildPreviewUrl(r.commit, r.sha256);
 
 // `isPreviewUrl` — the one shape a preview address may have — is defined in the
 // shared module, so the tablet and this file cannot disagree about it.

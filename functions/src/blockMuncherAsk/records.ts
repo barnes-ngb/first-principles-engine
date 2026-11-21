@@ -14,6 +14,7 @@
 // request id a browser invents can only ever name a document inside its OWN
 // namespace — another owner's id is simply a different document.
 
+import { buildPreviewUrl } from "../shared/blockMuncherAskText.js";
 import { MARKER_PATTERN, REQUEST_ID_PATTERN } from "./ids.js";
 
 export const GRANTS = "blockMuncherAskGrants";
@@ -110,9 +111,14 @@ export interface RequestRecord {
   issue: IssueBinding | null;
   labelAttempts: number;
   labelStartedAtMs: number | null;
+  /** Set when a label POST got no clear answer: it may have landed, so it is never repeated. */
+  labelAmbiguousAtMs: number | null;
   labeledAtMs: number | null;
+  /** The last time a poll window was reserved (create lookup, build poll, Ready recheck). */
   lastPolledAtMs: number | null;
   result: VerifiedResult | null;
+  /** When the accepted result was last confirmed against the live pull request. */
+  readyCheckedAtMs: number | null;
 }
 
 export interface OwnerRecord {
@@ -185,11 +191,24 @@ export function parseRequestRecord(data: unknown, expected: Identity): RequestRe
     if (!isNum(data.issue.number) || !isNum(data.issue.id)) return null;
     issue = { number: data.issue.number, id: data.issue.id };
   }
+  // A stored result is believed only if it is exactly well formed AND its link is
+  // exactly the one canonical address for its own two hashes. Anything else is
+  // dropped (never repaired), so a damaged document can never serve a link.
   let result: VerifiedResult | null = null;
   if (isRecord(data.result)) {
     const r = data.result;
-    if (!isNum(r.pr) || !isStr(r.commit) || !isStr(r.sha256) || !isStr(r.previewUrl)) return null;
-    result = { pr: r.pr, commit: r.commit, sha256: r.sha256, previewUrl: r.previewUrl };
+    if (
+      typeof r.pr === "number" &&
+      Number.isSafeInteger(r.pr) &&
+      r.pr > 0 &&
+      typeof r.commit === "string" &&
+      /^[0-9a-f]{40}$/.test(r.commit) &&
+      typeof r.sha256 === "string" &&
+      /^[0-9a-f]{64}$/.test(r.sha256) &&
+      r.previewUrl === buildPreviewUrl(r.commit, r.sha256)
+    ) {
+      result = { pr: r.pr, commit: r.commit, sha256: r.sha256, previewUrl: r.previewUrl };
+    }
   }
   return {
     schema: 1,
@@ -211,9 +230,11 @@ export function parseRequestRecord(data: unknown, expected: Identity): RequestRe
     issue,
     labelAttempts: isNum(data.labelAttempts) ? data.labelAttempts : 0,
     labelStartedAtMs: numOrNull(data.labelStartedAtMs),
+    labelAmbiguousAtMs: numOrNull(data.labelAmbiguousAtMs),
     labeledAtMs: numOrNull(data.labeledAtMs),
     lastPolledAtMs: numOrNull(data.lastPolledAtMs),
     result,
+    readyCheckedAtMs: numOrNull(data.readyCheckedAtMs),
   };
 }
 
@@ -275,8 +296,10 @@ export function freshRequest(identity: Identity, now: number): RequestRecord {
     issue: null,
     labelAttempts: 0,
     labelStartedAtMs: null,
+    labelAmbiguousAtMs: null,
     labeledAtMs: null,
     lastPolledAtMs: null,
     result: null,
+    readyCheckedAtMs: null,
   };
 }

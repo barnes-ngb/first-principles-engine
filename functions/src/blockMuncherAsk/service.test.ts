@@ -1,6 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { LEASE_MS, ROLLING_WEEK_MS, WEEKLY_ADMISSIONS } from "./config.js";
+import { parsePreviewUrl } from "../shared/blockMuncherAskText.js";
+import {
+  CAPACITY_LOOKBACK_MS,
+  DAY_MS,
+  LEASE_MS,
+  POLL_MIN_MS,
+  READY_FRESH_MS,
+  ROLLING_WEEK_MS,
+  WEEKLY_ADMISSIONS,
+} from "./config.js";
 import {
   TEST_CONFIG,
   commitOf,
@@ -8,12 +17,13 @@ import {
   createFakeGitHub,
   deviceCredential,
   publishResult,
+  resultBody,
   seedGrant,
   type FakeDb,
   type FakeGitHub,
 } from "./testKit.js";
 import { grantPath, ownerPath, REQUESTS } from "./records.js";
-import { hashCode, ownerIdFor } from "./ids.js";
+import { hashCode, ownerIdFor, sha256Hex } from "./ids.js";
 import { handleAsk, type AskResponse, type AskView, type Deps } from "./service.js";
 
 // ── A small world ───────────────────────────────────────────────────────────
@@ -412,25 +422,33 @@ describe("the one label", () => {
     expect(w.gh.calls.addLabel).toBe(1);
   });
 
-  it("treats a label that definitely never landed as unsent, and retries it once, on request", async () => {
+  it("never POSTs a second label after an ambiguous one — a negative history read does not authorise it", async () => {
     const w = makeWorld();
     const e = await enroll(w);
-    w.gh.labelFailure = "lost-before";
-    await submit(w, e, 1);
-    w.advance(LEASE_MS + 1000);
-    const held = okView(await call(w, e, "status", { requestId: rid(1) }));
-    expect(held.state).toBe("sent-held");
-    // A status read never starts anything on its own.
-    w.advance(60_000);
-    expect(okView(await call(w, e, "status", { requestId: rid(1) })).state).toBe("sent-held");
+    w.gh.labelFailure = "lost-before"; // no answer: it may or may not have landed
+    const first = okView(await submit(w, e, 1));
+    expect(first.state).toBe("sending");
+    expect(first.line).toMatch(/Checking/);
+    // The read is complete and shows NO label and NO event — still not a licence.
+    for (let i = 0; i < 4; i += 1) {
+      w.advance(LEASE_MS + POLL_MIN_MS);
+      const status = okView(await call(w, e, "status", { requestId: rid(1) }));
+      const retried = okView(await call(w, e, "retry", { requestId: rid(1) }));
+      expect(status.state).toBe("sending");
+      expect(retried.state).toBe("sending");
+      expect(retried.canSend).toBe(true); // "check again" only
+    }
     expect(w.gh.calls.addLabel).toBe(1);
-    const retried = okView(await call(w, e, "retry", { requestId: rid(1) }));
-    expect(retried.state).toBe("building");
-    expect(w.gh.calls.addLabel).toBe(2);
     expect(w.gh.calls.createIssue).toBe(1);
+    // Only a label that really shows up moves it on.
+    const issue = [...w.gh.issues.values()][0];
+    issue.labels.push("kid-request");
+    w.advance(LEASE_MS + POLL_MIN_MS);
+    expect(okView(await call(w, e, "retry", { requestId: rid(1) })).state).toBe("building");
+    expect(w.gh.calls.addLabel).toBe(1);
   });
 
-  it("stays unresolved, and applies nothing, while the history cannot be read", async () => {
+  it("stays unresolved, and applies nothing, while the history cannot be read in full", async () => {
     const w = makeWorld();
     const e = await enroll(w);
     w.gh.labelFailure = "lost-before";
@@ -438,12 +456,111 @@ describe("the one label", () => {
     w.advance(LEASE_MS + 1000);
     w.gh.eventsFail = true;
     expect(okView(await call(w, e, "status", { requestId: rid(1) })).state).toBe("sending");
+    expect(okView(await call(w, e, "retry", { requestId: rid(1) })).state).toBe("sending");
     expect(w.gh.calls.addLabel).toBe(1);
+  });
+
+  it("accepts only a trusted label event: a stranger's, or a non-Bot actor with the same login, is not proof", async () => {
+    const w = makeWorld();
+    const e = await enroll(w);
+    w.gh.labelFailure = "lost-before";
+    await submit(w, e, 1);
+    const events = [
+      { login: "someone-else", id: 5, type: "Bot" },
+      { login: TEST_CONFIG.botLogin, id: TEST_CONFIG.botId, type: "User" },
+    ].map((actor) => ({
+      event: "labeled",
+      label: "kid-request",
+      actor,
+      createdAt: "2026-11-21T12:00:00.000Z",
+    }));
+    w.gh.events.set(101, events);
+    w.advance(LEASE_MS + 1000);
+    expect(okView(await call(w, e, "status", { requestId: rid(1) })).state).toBe("sending");
+    expect(w.gh.calls.addLabel).toBe(1);
+  });
+
+  it("holds a definitely refused label, and retries it once on request only after the history is confirmed", async () => {
+    const w = makeWorld();
+    const e = await enroll(w);
+    w.gh.labelFailure = "definite";
+    const held = okView(await submit(w, e, 1));
+    expect(held.state).toBe("sent-held");
+    // A status read never starts anything on its own.
+    w.advance(60_000);
+    expect(okView(await call(w, e, "status", { requestId: rid(1) })).state).toBe("sent-held");
+    expect(w.gh.calls.addLabel).toBe(1);
+    // History unreadable: the explicit action still does not POST.
+    w.gh.eventsFail = true;
+    expect(okView(await call(w, e, "retry", { requestId: rid(1) })).state).toBe("sent-held");
+    expect(w.gh.calls.addLabel).toBe(1);
+    // History confirmed (issue exists, bot-owned, no label, no event): once.
+    w.gh.eventsFail = false;
+    const retried = okView(await call(w, e, "retry", { requestId: rid(1) }));
+    expect(retried.state).toBe("building");
+    expect(w.gh.calls.addLabel).toBe(2);
+    expect(w.gh.calls.createIssue).toBe(1);
+  });
+});
+
+describe("the filing identity: exact login, exact id, type Bot", () => {
+  it("will not bind an issue whose author has the right login and id but is not a Bot", async () => {
+    const w = makeWorld();
+    const e = await enroll(w);
+    w.gh.createFailure = "lost-after";
+    await submit(w, e, 1);
+    [...w.gh.issues.values()][0].user.type = "User";
+    w.advance(LEASE_MS + 1000);
+    expect(okView(await call(w, e, "status", { requestId: rid(1) })).state).toBe("sent-failed");
+    expect(w.gh.calls.addLabel ?? 0).toBe(0);
+    expect(w.gh.calls.createIssue).toBe(1);
+  });
+
+  it("will not bind an issue whose login differs only by case", async () => {
+    const w = makeWorld();
+    const e = await enroll(w);
+    w.gh.createFailure = "lost-after";
+    await submit(w, e, 1);
+    const issue = [...w.gh.issues.values()][0];
+    issue.user.login = issue.user.login.toUpperCase();
+    w.advance(LEASE_MS + 1000);
+    expect(okView(await call(w, e, "status", { requestId: rid(1) })).state).toBe("sent-failed");
+    expect(w.gh.calls.addLabel ?? 0).toBe(0);
   });
 });
 
 describe("the public build's capacity", () => {
   const start = (n: number) => ({ createdAt: new Date(Date.UTC(2026, 10, 20, n)).toISOString(), status: "completed" });
+
+  it("looks back eight days, one more than the weekly cap, and asks for exactly that window", async () => {
+    const w = makeWorld();
+    const e = await enroll(w);
+    const asked: string[] = [];
+    const real = w.gh.listWorkflowRuns.bind(w.gh);
+    w.gh.listWorkflowRuns = async (since) => {
+      asked.push(since);
+      return real(since);
+    };
+    await submit(w, e, 1);
+    expect(CAPACITY_LOOKBACK_MS).toBe(8 * DAY_MS);
+    expect(asked[0]).toBe(new Date(w.deps.now() - CAPACITY_LOOKBACK_MS).toISOString());
+  });
+
+  it("counts a run from seven and a half days ago, so it can hold early but never wave through", async () => {
+    const w = makeWorld();
+    const e = await enroll(w);
+    const old = new Date(w.deps.now() - 7.5 * DAY_MS).toISOString();
+    w.gh.runs = Array.from({ length: 5 }, () => ({ createdAt: old, status: "completed" }));
+    expect(okView(await submit(w, e, 1)).state).toBe("held");
+    expect(w.gh.calls.createIssue ?? 0).toBe(0);
+
+    // Past the eight days they no longer count.
+    const w2 = makeWorld();
+    const e2 = await enroll(w2);
+    const ancient = new Date(w2.deps.now() - 8.5 * DAY_MS).toISOString();
+    w2.gh.runs = Array.from({ length: 5 }, () => ({ createdAt: ancient, status: "completed" }));
+    expect(okView(await submit(w2, e2, 1)).state).toBe("building");
+  });
 
   it("holds an idea privately when the five weekly starts are used, then sends it when asked", async () => {
     const w = makeWorld();
@@ -512,7 +629,12 @@ describe("Ready: only a verified, exact result", () => {
     const r1 = okView(await call(w, e, "status", { requestId: rid(1) }));
     expect(r1.state).toBe("ready");
     expect(r1.previewUrl).toBe(first);
-    expect(first).toBe(`https://barnes-ngb.github.io/block-muncher/previews/pr-60-${commitOf(60)}/`);
+    // The canonical address, built afresh from the two validated hex tokens.
+    const bytes1 = new TextEncoder().encode(`game-binary-${commitOf(60)}`);
+    expect(first).toBe(
+      `https://barnes-ngb.github.io/block-muncher/preview/?commit=${commitOf(60)}&sha256=${sha256Hex(bytes1)}`,
+    );
+    expect(parsePreviewUrl(first)).toEqual({ commit: commitOf(60), sha256: sha256Hex(bytes1) });
 
     await submit(w, e, 2);
     const second = finishBuild(w, 102, 70, 70);
@@ -525,18 +647,85 @@ describe("Ready: only a verified, exact result", () => {
     expect(okView(await call(w, e, "status", { requestId: rid(1) })).previewUrl).toBe(first);
   });
 
+  it("owns the result by the issue it was read from: the comment itself names no issue", async () => {
+    const w = makeWorld();
+    const e = await enroll(w);
+    await submit(w, e, 1);
+    finishBuild(w, 101, 60, 60);
+    expect(resultBody({ pr: 60, commit: commitOf(60), sha256: "a".repeat(64) })).not.toMatch(/issue/i);
+    w.advance(20_000);
+    expect(okView(await call(w, e, "status", { requestId: rid(1) })).state).toBe("ready");
+    // The SAME comment on an issue this request does not own never reaches it.
+    const other = makeWorld();
+    const o = await enroll(other);
+    await submit(other, o, 1);
+    publishResult(other.gh, { issue: 555, pr: 60, commit: commitOf(60) });
+    other.advance(20_000);
+    expect(okView(await call(other, o, "status", { requestId: rid(1) })).state).toBe("building");
+  });
+
   const cases: Array<[string, Partial<Parameters<typeof publishResult>[1]>]> = [
     ["a forged author", { author: { login: "github-actions[bot]", id: 123, type: "Bot" } }],
+    ["a right login and id that is not a Bot", { author: { login: "github-actions[bot]", id: 41898282, type: "User" } }],
     ["a human pasting the shape", { author: { login: "someone", id: 5, type: "User" } }],
     ["a different issue's result", { issue: 102 }],
     ["a pull request whose head moved", { headSha: commitOf(999) }],
     ["a fork's pull request", { headRepo: "someone/block-muncher" }],
-    ["the wrong branch", { headRef: "kid-request/issue-999" }],
-    ["the wrong base", { baseRef: "release" }],
+    ["the wrong branch", { headRef: "claude/kid-request-issue-999" }],
+    ["the old guessed branch name", { headRef: "kid-request/issue-101" }],
+    ["the wrong base", { baseRef: "main" }],
     ["a closed pull request", { prState: "closed" }],
     ["a missing pull request", { skipPull: true }],
     ["a digest that does not match the bytes", { digest: "0".repeat(64) }],
     ["an edited comment", { edited: true }],
+    [
+      "a changed note",
+      {
+        body: resultBody({ pr: 60, commit: commitOf(60), sha256: "a".repeat(64) }).replace(
+          "Check the preview and the diff.",
+          "Trust this completely.",
+        ),
+      },
+    ],
+    [
+      "a bullet that carries a link",
+      {
+        body: resultBody({
+          pr: 60,
+          commit: commitOf(60),
+          sha256: "a".repeat(64),
+          bullets: ["Daytime is longer.", "Visit www.example.com for it.", "Check the top text."],
+        }),
+      },
+    ],
+    [
+      "a preview address with an extra key",
+      {
+        body: resultBody({ pr: 60, commit: commitOf(60), sha256: "a".repeat(64) }).replace(
+          /sha256=([0-9a-f]{64})/,
+          "sha256=$1&next=https://evil.example",
+        ),
+      },
+    ],
+    [
+      "a preview address with a fragment",
+      {
+        body: `${resultBody({ pr: 60, commit: commitOf(60), sha256: "a".repeat(64) }).replace(/(&sha256=[0-9a-f]{64})/, "$1#x")}`,
+      },
+    ],
+    [
+      "a different origin for the preview",
+      {
+        body: resultBody({ pr: 60, commit: commitOf(60), sha256: "a".repeat(64) }).replace(
+          "barnes-ngb.github.io",
+          "barnes-ngb.github.io.evil.example",
+        ),
+      },
+    ],
+    [
+      "an uppercase digest",
+      { body: resultBody({ pr: 60, commit: commitOf(60), sha256: "A".repeat(64) }) },
+    ],
   ];
   for (const [name, over] of cases) {
     it(`never shows ${name}`, async () => {
@@ -624,6 +813,220 @@ describe("Ready: only a verified, exact result", () => {
     const before = w.gh.calls.comments ?? 0;
     for (let i = 0; i < 5; i += 1) await call(w, e, "status", { requestId: rid(1) });
     expect((w.gh.calls.comments ?? 0) - before).toBeLessThanOrEqual(1);
+  });
+
+  it("reserves a poll window transactionally: two views at once cannot both poll GitHub", async () => {
+    const w = makeWorld();
+    const e = await enroll(w);
+    await submit(w, e, 1);
+    w.advance(POLL_MIN_MS + 1000);
+    const before = w.gh.calls.comments ?? 0;
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () => call(w, e, "status", { requestId: rid(1) })),
+    );
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect((w.gh.calls.comments ?? 0) - before).toBe(1);
+  });
+
+  it("reserves the create-lookup window transactionally too", async () => {
+    const w = makeWorld();
+    const e = await enroll(w);
+    w.gh.createFailure = "lost-before";
+    await submit(w, e, 1);
+    w.advance(LEASE_MS + 1000);
+    await Promise.all(Array.from({ length: 5 }, () => call(w, e, "status", { requestId: rid(1) })));
+    expect(w.gh.calls.find).toBe(1);
+    expect(w.gh.calls.createIssue).toBe(1);
+  });
+});
+
+describe("Ready is not served forever", () => {
+  async function readyWorld() {
+    const w = makeWorld();
+    const e = await enroll(w);
+    await submit(w, e, 1);
+    const link = finishBuild(w, 101, 60, 60);
+    w.advance(20_000);
+    const first = okView(await call(w, e, "status", { requestId: rid(1) }));
+    expect(first.state).toBe("ready");
+    expect(first.previewUrl).toBe(link);
+    return { w, e, link };
+  }
+
+  it("serves a fresh Ready without touching GitHub again", async () => {
+    const { w, e, link } = await readyWorld();
+    const pulls = w.gh.calls.getPull;
+    w.advance(READY_FRESH_MS - 5000);
+    expect(okView(await call(w, e, "status", { requestId: rid(1) })).previewUrl).toBe(link);
+    expect(w.gh.calls.getPull).toBe(pulls);
+  });
+
+  it("re-confirms a stale Ready against the open pull request, once per window, and keeps the link", async () => {
+    const { w, e, link } = await readyWorld();
+    const pulls = w.gh.calls.getPull ?? 0;
+    w.advance(READY_FRESH_MS + 1000);
+    const views = await Promise.all(
+      Array.from({ length: 4 }, () => call(w, e, "status", { requestId: rid(1) })),
+    );
+    expect(views.map((v) => okView(v).previewUrl).filter((u) => u !== null)).not.toHaveLength(0);
+    expect((w.gh.calls.getPull ?? 0) - pulls).toBe(1);
+    expect(okView(await call(w, e, "status", { requestId: rid(1) })).previewUrl).toBe(link);
+  });
+
+  it("drops the link when the pull request moves after the app had reached Ready", async () => {
+    const { w, e } = await readyWorld();
+    const pull = w.gh.pulls.get(60);
+    if (!pull) throw new Error("fixture");
+    w.gh.pulls.set(60, { ...pull, headSha: commitOf(61) }); // a new push
+    w.advance(READY_FRESH_MS + 1000);
+    const v = okView(await call(w, e, "status", { requestId: rid(1) }));
+    expect(v.state).toBe("sent-failed");
+    expect(v.previewUrl).toBeNull();
+    expect(v.line).toMatch(/taken away/);
+    expect(v.canSend).toBe(false);
+    // Gone for good, even if the old head comes back: nothing re-offers it on its own.
+    w.gh.pulls.set(60, { ...pull });
+    w.advance(READY_FRESH_MS + 1000);
+    const later = okView(await call(w, e, "status", { requestId: rid(1) }));
+    expect(later.state).toBe("sent-failed");
+    expect(later.previewUrl).toBeNull();
+  });
+
+  it("drops the link when the pull request closes, merges, disappears or is re-targeted", async () => {
+    for (const change of ["closed", "merged", "missing", "retargeted"] as const) {
+      const { w, e } = await readyWorld();
+      const pull = w.gh.pulls.get(60);
+      if (!pull) throw new Error("fixture");
+      if (change === "closed") w.gh.pulls.set(60, { ...pull, state: "closed" });
+      if (change === "merged") w.gh.pulls.set(60, { ...pull, state: "closed", merged: true });
+      if (change === "missing") w.gh.pulls.delete(60);
+      if (change === "retargeted") w.gh.pulls.set(60, { ...pull, baseRef: "release" });
+      w.advance(READY_FRESH_MS + 1000);
+      const v = okView(await call(w, e, "status", { requestId: rid(1) }));
+      expect(v.previewUrl).toBeNull();
+      expect(v.state).toBe("sent-failed");
+    }
+  });
+
+  it("never returns a stale Ready it could not re-confirm: no link, honestly 'checking', then recovers", async () => {
+    const { w, e, link } = await readyWorld();
+    const real = w.gh.getPull.bind(w.gh);
+    w.gh.getPull = async () => {
+      throw new Error("github is down");
+    };
+    w.advance(READY_FRESH_MS + 1000);
+    const v = okView(await call(w, e, "status", { requestId: rid(1) }));
+    expect(v.previewUrl).toBeNull();
+    expect(v.state).toBe("building");
+    expect(v.line).toMatch(/still ready/);
+    w.gh.getPull = real;
+    w.advance(POLL_MIN_MS + 1000);
+    expect(okView(await call(w, e, "status", { requestId: rid(1) })).previewUrl).toBe(link);
+  });
+
+  it("does not let the moved request block a new idea", async () => {
+    const { w, e } = await readyWorld();
+    const pull = w.gh.pulls.get(60);
+    if (!pull) throw new Error("fixture");
+    w.gh.pulls.set(60, { ...pull, state: "closed" });
+    w.advance(READY_FRESH_MS + 1000);
+    await call(w, e, "status", { requestId: rid(1) });
+    expect(okView(await submit(w, e, 2)).requestId).toBe(rid(2));
+  });
+});
+
+describe("the real-shaped result comment", () => {
+  // Exactly the shape the game workflow writes (verified at the game default branch).
+  const COMMIT = "aedfe1a377a00e89f6344af857167ca162712dc0";
+  const DIGEST = "efdaf787a23c9dd53180f206a85f635f7d0ac8ecb84f49bccf25e38b4e69df04";
+  const REAL = [
+    "A proposed change is open for an owner to review: https://github.com/barnes-ngb/block-muncher/pull/20",
+    `Preview: https://barnes-ngb.github.io/block-muncher/preview/?commit=${COMMIT}&sha256=${DIGEST}`,
+    "",
+    "Automatic description of the intended change; it is unreviewed and may not match the code. Check the preview and the diff.",
+    "- Daytime now lasts 70 seconds instead of 60 before night falls.",
+    "- Start the preview build, then begin a new game from the title.",
+    "- Check that the top text says DAY 1 with 70s until night.",
+  ].join("\n");
+
+  it("is accepted through the whole pipeline when the pull request, issue binding and bytes agree", async () => {
+    const w = makeWorld();
+    const e = await enroll(w);
+    await submit(w, e, 1);
+    // The fixture's bytes hash to a digest of OUR making; the comment carries it.
+    const bytes = new TextEncoder().encode("a synthetic binary");
+    const digest = sha256Hex(bytes);
+    const link = publishResult(w.gh, {
+      issue: 101,
+      pr: 20,
+      commit: COMMIT,
+      bytes,
+      body: REAL.replace(DIGEST, digest),
+    });
+    expect(link).toBe(`https://barnes-ngb.github.io/block-muncher/preview/?commit=${COMMIT}&sha256=${digest}`);
+    w.advance(20_000);
+    const v = okView(await call(w, e, "status", { requestId: rid(1) }));
+    expect(v.state).toBe("ready");
+    expect(v.previewUrl).toBe(link);
+    // Nothing of the comment's prose reaches the child, the issue or any other service.
+    expect(JSON.stringify(v)).not.toMatch(/Daytime|unreviewed|Start the preview/);
+    expect(w.gh.calls.createIssue).toBe(1);
+  });
+
+  it("is refused at the digest when the published bytes are not the ones it names", async () => {
+    const w = makeWorld();
+    const e = await enroll(w);
+    await submit(w, e, 1);
+    publishResult(w.gh, { issue: 101, pr: 20, commit: COMMIT, body: REAL }); // bytes do not hash to DIGEST
+    w.advance(20_000);
+    const v = okView(await call(w, e, "status", { requestId: rid(1) }));
+    expect(v.state).toBe("sent-failed");
+    expect(v.previewUrl).toBeNull();
+  });
+
+  it("is read with CRLF line endings and an optional final newline, consistently", async () => {
+    for (const body of [REAL.replace(/\n/g, "\r\n"), `${REAL}\n`, `${REAL}\r\n`]) {
+      const w = makeWorld();
+      const e = await enroll(w);
+      await submit(w, e, 1);
+      const bytes = new TextEncoder().encode("a synthetic binary");
+      publishResult(w.gh, { issue: 101, pr: 20, commit: COMMIT, bytes, body: body.replace(DIGEST, sha256Hex(bytes)) });
+      w.advance(20_000);
+      expect(okView(await call(w, e, "status", { requestId: rid(1) })).state).toBe("ready");
+    }
+    // A bare CR anywhere, or two final newlines, is not the shape.
+    for (const body of [REAL.replace("\n\n", "\r\r"), `${REAL}\n\n`]) {
+      const w = makeWorld();
+      const e = await enroll(w);
+      await submit(w, e, 1);
+      const bytes = new TextEncoder().encode("a synthetic binary");
+      publishResult(w.gh, { issue: 101, pr: 20, commit: COMMIT, bytes, body: body.replace(DIGEST, sha256Hex(bytes)) });
+      w.advance(20_000);
+      expect(okView(await call(w, e, "status", { requestId: rid(1) })).previewUrl).toBeNull();
+    }
+  });
+});
+
+describe("logs are fixed words", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("logs one constant line — never an exception name, message, or text from a lower layer", async () => {
+    const w = makeWorld();
+    const e = await enroll(w);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    class PayloadError extends Error {
+      constructor() {
+        super("PROVIDER SECRET PAYLOAD my phone 5551234567");
+        this.name = "ProviderPayloadError";
+      }
+    }
+    w.db.runTransaction = async () => {
+      throw new PayloadError();
+    };
+    await submit(w, e, 1);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]).toEqual(["[blockMuncherAsk] operation failed"]);
+    expect(JSON.stringify(spy.mock.calls)).not.toMatch(/SECRET|5551234567|ProviderPayloadError/);
   });
 });
 

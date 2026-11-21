@@ -183,7 +183,9 @@ export async function refreshAsk(owner: AskOwner): Promise<void> {
   })
   // Adopt the server's own idea when this tablet has none (a cleared browser, a
   // second visit): the private save is what makes "load" mean something.
-  if (!pending && res.ok && res.view && res.view.childId === owner.childId) {
+  // …but only if nothing was typed while the answer was on its way: the server's
+  // copy must never overwrite words this tablet kept in the meantime.
+  if (!pending && !readPending(owner) && res.ok && res.view && res.view.childId === owner.childId) {
     writePending(owner, {
       requestId: res.view.requestId,
       want: res.view.originals?.want ?? '',
@@ -296,6 +298,8 @@ export function resetBlockMuncherAskStoreForTests(): void {
 /** States that are still moving, so the tablet asks again now and then. */
 const POLLING = new Set(['sending', 'building'])
 const POLL_MS = 15_000
+/** How often a shown Ready link is re-confirmed. */
+const READY_POLL_MS = 60_000
 
 export interface AskActions {
   refresh: () => Promise<void>
@@ -338,14 +342,18 @@ export function useBlockMuncherAsk(owner: AskOwner | null): { entry: AskEntry; a
     void refreshAsk(scoped)
   }, [scoped])
 
-  const active = entry.enrolled && entry.view !== null && POLLING.has(entry.view.state)
+  // A Ready link is not final: the server re-confirms it against the pull request
+  // and takes it away if that closes or moves, so a visible Ready is asked about
+  // again now and then (slowly; the server answers a fresh one without GitHub).
+  const viewState = entry.enrolled ? (entry.view?.state ?? null) : null
+  const pollEvery = viewState === null ? null : viewState === 'ready' ? READY_POLL_MS : POLLING.has(viewState) ? POLL_MS : null
   useEffect(() => {
-    if (!scoped || !active) return
+    if (!scoped || pollEvery === null) return
     const timer = setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState !== 'hidden') void refreshAsk(scoped)
-    }, POLL_MS)
+    }, pollEvery)
     return () => clearInterval(timer)
-  }, [scoped, active])
+  }, [scoped, pollEvery])
 
   const actions = useMemo<AskActions>(
     () => ({

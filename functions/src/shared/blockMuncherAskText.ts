@@ -61,8 +61,9 @@ export const PUBLIC_PROBLEM_LINES: Readonly<Record<PublicTextProblem, string>> =
   name: "Leave out names. Everyone can read these lines.",
 };
 
-// Zero-width, bidirectional-control and byte-order characters, plus C0/C1
-// controls other than ordinary whitespace.
+// Zero-width (U+200B–U+200F), bidirectional-control (U+202A–U+202E, U+2060–U+206F)
+// and byte-order (U+FEFF) characters, plus C0/C1 controls other than ordinary
+// whitespace. Written as explicit escapes so the source holds no invisible text.
 // eslint-disable-next-line no-control-regex
 const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F​-‏‪-‮⁠-⁯﻿]/;
 /** The ONLY characters a public line may contain. */
@@ -205,9 +206,11 @@ export const ASK_STATE_LINES = {
   sending: "Sending it to GitHub…",
   checking: "Checking that it reached GitHub…",
   building: "Building your change. This can take a while.",
+  rechecking: "Checking that your change is still ready…",
   held: "Not sent yet. The build helper is full right now. Your words are kept.",
   failed: "That did not send. Your words are kept. You can try again.",
   ready: "Your change is ready to play!",
+  moved: "That preview changed or closed, so its link was taken away. Nothing will rebuild by itself.",
   "sent-held": "Your idea is on GitHub, but the build has not started. Nothing is queued for you.",
   "sent-failed": "Your idea is on GitHub, but the build did not finish. It will not start by itself.",
 } as const;
@@ -225,22 +228,34 @@ export type AskUiState =
   | "sent-held"
   | "sent-failed";
 
-/**
- * The only address a preview may have: the game's own Pages site, plain path
- * characters, no query, no fragment, no parent steps. The server builds the URL
- * and checks it with this; the tablet checks it again before drawing a link, so
- * a link that is not exactly this shape is never drawn.
- */
-export const PREVIEW_URL_PREFIX = "https://barnes-ngb.github.io/block-muncher/";
+// ── The one preview address ─────────────────────────────────────────────────
+//
+// The game workflow publishes exactly this shape, and nothing else is ever a
+// preview: the fixed Pages origin, the fixed `/block-muncher/preview/` path, the
+// two query keys in this order, a 40-hex commit and a 64-hex SHA-256 — no extra
+// key, no fragment. The server BUILDS the address from two validated tokens and
+// checks it with this; the tablet checks it again before drawing a link.
+export const PREVIEW_URL_BASE = "https://barnes-ngb.github.io/block-muncher/preview/";
+const PREVIEW_URL_PATTERN =
+  /^https:\/\/barnes-ngb\.github\.io\/block-muncher\/preview\/\?commit=([0-9a-f]{40})&sha256=([0-9a-f]{64})$/;
+
+/** Build the canonical preview address. Throws on a malformed token. */
+export function buildPreviewUrl(commit: string, sha256: string): string {
+  if (!/^[0-9a-f]{40}$/.test(commit) || !/^[0-9a-f]{64}$/.test(sha256)) {
+    throw new Error("bad preview tokens");
+  }
+  return `${PREVIEW_URL_BASE}?commit=${commit}&sha256=${sha256}`;
+}
+
+/** The two tokens of a canonical preview address, or null. */
+export function parsePreviewUrl(url: unknown): { commit: string; sha256: string } | null {
+  if (typeof url !== "string") return null;
+  const m = PREVIEW_URL_PATTERN.exec(url);
+  return m ? { commit: m[1], sha256: m[2] } : null;
+}
+
 export function isPreviewUrl(url: unknown): url is string {
-  return (
-    typeof url === "string" &&
-    url.length <= 300 &&
-    url.startsWith(PREVIEW_URL_PREFIX) &&
-    /^[A-Za-z0-9._~/:-]+$/.test(url) &&
-    !url.includes("..") &&
-    !url.slice(8).includes("//")
-  );
+  return parsePreviewUrl(url) !== null;
 }
 
 // ── The wire shape: what the callable answers, defined once ─────────────────

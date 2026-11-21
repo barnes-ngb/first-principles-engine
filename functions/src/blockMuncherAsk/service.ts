@@ -36,12 +36,14 @@ import {
   type PublicTextProblem,
 } from "../shared/blockMuncherAskText.js";
 import {
+  CAPACITY_LOOKBACK_MS,
   KID_REQUEST_LABEL,
   LEASE_MS,
   LOOKUP_SLACK_MS,
   BUILD_WAIT_MS,
   POLL_MIN_MS,
   PUBLIC_BUILD_START_CAP,
+  READY_FRESH_MS,
   ROLLING_WEEK_MS,
   WEEKLY_ADMISSIONS,
   type BlockMuncherConfig,
@@ -74,7 +76,7 @@ import {
   type OwnerRecord,
   type RequestRecord,
 } from "./records.js";
-import { verifyReady } from "./verifyReady.js";
+import { recheckReady, verifyReady } from "./verifyReady.js";
 
 // ── The narrow slice of Firestore this uses ─────────────────────────────────
 // Structural, so the Admin SDK satisfies it and a test hands in a fake with real
@@ -250,7 +252,20 @@ async function redeem(
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
-function stateOf(rec: RequestRecord): { state: AskUiState; line: AskStateLine; canSend: boolean } {
+/** Why an accepted result was taken away: its pull request closed, merged or moved. */
+const MOVED_REASON = "ready-moved";
+
+/** Has the accepted result been confirmed against its pull request recently enough to show? */
+const readyIsFresh = (rec: RequestRecord, now: number): boolean =>
+  rec.result !== null &&
+  rec.readyCheckedAtMs !== null &&
+  now - rec.readyCheckedAtMs < READY_FRESH_MS &&
+  now >= rec.readyCheckedAtMs;
+
+function stateOf(
+  rec: RequestRecord,
+  now: number,
+): { state: AskUiState; line: AskStateLine; canSend: boolean } {
   switch (rec.phase) {
     case Phase.Draft:
       return { state: "saved", line: "saved", canSend: false };
@@ -267,20 +282,31 @@ function stateOf(rec: RequestRecord): { state: AskUiState; line: AskStateLine; c
     case Phase.IssueBound:
       return { state: "sending", line: "sending", canSend: false };
     case Phase.Labeling:
-      return { state: "sending", line: "sending", canSend: false };
+      // An unclear label answer is "checking", and the only button is "check again":
+      // nothing here can apply the label a second time.
+      return rec.labelAmbiguousAtMs !== null
+        ? { state: "sending", line: "checking", canSend: true }
+        : { state: "sending", line: "sending", canSend: false };
     case Phase.Building:
       return { state: "building", line: "building", canSend: false };
     case Phase.BuildHeld:
       return { state: "sent-held", line: "sent-held", canSend: true };
     case Phase.NeedsBuild:
-      return { state: "sent-failed", line: "sent-failed", canSend: false };
+      return rec.failureReason === MOVED_REASON
+        ? { state: "sent-failed", line: "moved", canSend: false }
+        : { state: "sent-failed", line: "sent-failed", canSend: false };
     case Phase.Ready:
-      return { state: "ready", line: "ready", canSend: false };
+      // A Ready answer is only as good as its last look at the pull request. Stale
+      // (or a damaged record with no result) is never a link: it is "checking".
+      if (!rec.result) return { state: "sent-failed", line: "moved", canSend: false };
+      return readyIsFresh(rec, now)
+        ? { state: "ready", line: "ready", canSend: false }
+        : { state: "building", line: "rechecking", canSend: false };
   }
 }
 
-export function toView(rec: RequestRecord): AskView {
-  const { state, line, canSend } = stateOf(rec);
+export function toView(rec: RequestRecord, now: number): AskView {
+  const { state, line, canSend } = stateOf(rec, now);
   return {
     requestId: rec.requestId,
     childId: rec.childId,
@@ -290,7 +316,7 @@ export function toView(rec: RequestRecord): AskView {
     originals: rec.originals,
     publicLines: rec.confirmed ? { want: rec.confirmed.want, how: rec.confirmed.how } : null,
     issueUrl: rec.issue ? issueWebUrl(rec.issue.number) : null,
-    previewUrl: rec.phase === Phase.Ready && rec.result ? rec.result.previewUrl : null,
+    previewUrl: state === "ready" && rec.result ? rec.result.previewUrl : null,
   };
 }
 
@@ -321,7 +347,15 @@ async function cas(
   requestId: string,
   from: readonly string[],
   patch: (rec: RequestRecord) => Partial<RequestRecord>,
-  options: { requireCurrent?: boolean } = {},
+  options: {
+    requireCurrent?: boolean;
+    /**
+     * Judged on the record AS READ INSIDE the transaction. This is what makes a
+     * reservation (a poll window, a check) exclusive: two callers that both saw a
+     * free window before the transaction cannot both win it.
+     */
+    guard?: (rec: RequestRecord) => boolean;
+  } = {},
 ): Promise<{ won: boolean; rec: RequestRecord | null }> {
   const ref = deps.db.doc(requestPath(scope.ownerId, requestId));
   const ownerRef = deps.db.doc(ownerPath(scope.ownerId));
@@ -330,6 +364,7 @@ async function cas(
     const snap = await tx.get(ref);
     const rec = snap.exists ? parseRequestRecord(snap.data(), identityOf(scope, requestId)) : null;
     if (!rec || !from.includes(rec.phase)) return { won: false, rec };
+    if (options.guard && !options.guard(rec)) return { won: false, rec };
     if (owner) {
       const parsed = owner.exists
         ? parseOwnerRecord(owner.data(), { familyId: scope.familyId, childId: scope.childId })
@@ -347,6 +382,10 @@ async function cas(
   });
 }
 
+/** Is the poll window open: nobody reserved one within the minimum gap? */
+const windowIsFree = (rec: RequestRecord, now: number): boolean =>
+  rec.lastPolledAtMs === null || now - rec.lastPolledAtMs >= POLL_MIN_MS || now < rec.lastPolledAtMs;
+
 // ── Public capacity ─────────────────────────────────────────────────────────
 
 type Capacity = "ok" | "full" | "unavailable";
@@ -360,7 +399,10 @@ const PENDING_RUN = new Set(["queued", "pending", "waiting", "requested"]);
 async function capacity(deps: Deps): Promise<Capacity> {
   if (!deps.gh) return "unavailable";
   try {
-    const { complete, runs } = await deps.gh.listWorkflowRuns(iso(deps.now() - ROLLING_WEEK_MS));
+    // Eight days, not seven: the workflow's own cap counts by creation time with an
+    // extra day of lookback. Counting every run in that window can hold early; it
+    // can never wave through a start the workflow would refuse.
+    const { complete, runs } = await deps.gh.listWorkflowRuns(iso(deps.now() - CAPACITY_LOOKBACK_MS));
     if (!complete) return "unavailable";
     if (runs.length >= PUBLIC_BUILD_START_CAP) return "full";
     if (runs.some((r) => PENDING_RUN.has(r.status))) return "full";
@@ -381,8 +423,9 @@ const contentOf = (rec: RequestRecord): IssueContent | null =>
       })
     : null;
 
-const isBot = (user: { login: string; id: number }, cfg: BlockMuncherConfig): boolean =>
-  user.login.toLowerCase() === cfg.botLogin.toLowerCase() && user.id === cfg.botId;
+/** The configured filing identity: exact login, exact numeric id, and type `Bot`. */
+const isBot = (user: { login: string; id: number; type: string }, cfg: BlockMuncherConfig): boolean =>
+  user.login === cfg.botLogin && user.id === cfg.botId && user.type === "Bot";
 
 /** Is this exactly the issue we would have filed, by exactly the bot? */
 function isOurIssue(issue: GhIssue, content: IssueContent, cfg: BlockMuncherConfig): boolean {
@@ -462,10 +505,19 @@ async function reconcileCreate(deps: Deps, scope: Scope, rec: RequestRecord): Pr
   if (rec.lastPolledAtMs !== null && now - rec.lastPolledAtMs < POLL_MIN_MS) return rec;
   const content = contentOf(rec);
   if (!content || !rec.confirmed) return rec;
-  const touched = await cas(deps, scope, rec.requestId, [Phase.CreatingIssue], () => ({
-    lastPolledAtMs: now,
-    createAmbiguousAtMs: rec.createAmbiguousAtMs ?? now,
-  }));
+  // The lookup window is reserved INSIDE the transaction, so two views arriving
+  // together cannot both claim it.
+  const touched = await cas(
+    deps,
+    scope,
+    rec.requestId,
+    [Phase.CreatingIssue],
+    (r) => ({
+      lastPolledAtMs: now,
+      createAmbiguousAtMs: r.createAmbiguousAtMs ?? now,
+    }),
+    { guard: (r) => windowIsFree(r, now) },
+  );
   if (!touched.won || !touched.rec) return await latest(deps, scope, rec);
   const gh = deps.gh as GitHubPort;
   let lookup;
@@ -482,7 +534,15 @@ async function reconcileCreate(deps: Deps, scope: Scope, rec: RequestRecord): Pr
 
 type LabelState = "landed" | "absent" | "unknown";
 
-/** Is the label on the issue now, or was it ever put there by the bot? */
+/**
+ * Is the label on the issue now, or did the bot ever put it there?
+ *
+ * `landed` needs a successful read that shows the label present or ONE trusted
+ * `labeled` event by the configured bot. `absent` is only the answer of a
+ * complete, successful read that shows neither. Anything unreadable or incomplete
+ * is `unknown`. After an AMBIGUOUS label POST, nothing but `landed` moves the
+ * record — `absent` and `unknown` alike leave it waiting and never POST again.
+ */
 async function labelState(deps: Deps, rec: RequestRecord): Promise<LabelState> {
   if (!rec.issue) return "unknown";
   const cfg = deps.config as BlockMuncherConfig;
@@ -550,6 +610,8 @@ async function startLabel(deps: Deps, scope: Scope, rec: RequestRecord): Promise
       labelStartedAtMs: deps.now(),
       holdReason: null,
     }),
+    // A backstop: a label POST that was ever ambiguous is never reserved again.
+    { guard: (r) => r.labelAmbiguousAtMs === null },
   );
   if (!reserved.won || !reserved.rec) return await latest(deps, scope, rec);
 
@@ -558,20 +620,43 @@ async function startLabel(deps: Deps, scope: Scope, rec: RequestRecord): Promise
     await gh.addLabel(reserved.rec.issue?.number ?? rec.issue.number, KID_REQUEST_LABEL);
   } catch (err) {
     if (err instanceof GhDefiniteError) {
+      // GitHub clearly refused (or no request was sent): nothing was written.
       return holdBuild(deps, scope, reserved.rec, "label-rejected");
     }
-    return reserved.rec; // lost answer: stays `labeling` until reconciled
+    // No clear answer: the label MAY be on. Remember that, permanently, so no path
+    // can apply it again — only a read that finds it can move this record on.
+    const out = await cas(deps, scope, rec.requestId, [Phase.Labeling], (r) => ({
+      labelAmbiguousAtMs: r.labelAmbiguousAtMs ?? deps.now(),
+    }));
+    return out.rec ?? (await latest(deps, scope, rec));
   }
   return markBuilding(deps, scope, reserved.rec);
 }
 
-/** A label operation with no recorded outcome: read the issue and its history. */
+/**
+ * A label operation with no recorded outcome: read the issue and its history.
+ * Only a label that is PROVEN (present, or one trusted `labeled` event) moves the
+ * record on. A negative or incomplete read never authorises another POST — the
+ * record simply keeps waiting, honestly "checking".
+ */
 async function reconcileLabel(deps: Deps, scope: Scope, rec: RequestRecord): Promise<RequestRecord> {
-  if (deps.now() - (rec.labelStartedAtMs ?? 0) < LEASE_MS) return rec;
-  const state = await labelState(deps, rec);
-  if (state === "landed") return markBuilding(deps, scope, rec);
-  if (state === "absent") return holdBuild(deps, scope, rec, "label-unsent");
-  return rec;
+  const now = deps.now();
+  if (now - (rec.labelStartedAtMs ?? 0) < LEASE_MS) return rec; // the sender may still be mid-call
+  if (rec.lastPolledAtMs !== null && now - rec.lastPolledAtMs < POLL_MIN_MS) return rec;
+  // Reserve the read window inside the transaction; an expired lease with no
+  // recorded outcome is itself an ambiguous label from here on.
+  const touched = await cas(
+    deps,
+    scope,
+    rec.requestId,
+    [Phase.Labeling],
+    (r) => ({ lastPolledAtMs: now, labelAmbiguousAtMs: r.labelAmbiguousAtMs ?? now }),
+    { guard: (r) => windowIsFree(r, now) },
+  );
+  if (!touched.won || !touched.rec) return await latest(deps, scope, rec);
+  const state = await labelState(deps, touched.rec);
+  if (state === "landed") return markBuilding(deps, scope, touched.rec);
+  return touched.rec;
 }
 
 // ── Waiting for the result ──────────────────────────────────────────────────
@@ -580,16 +665,21 @@ async function poll(deps: Deps, scope: Scope, rec: RequestRecord): Promise<Reque
   if (!rec.issue) return rec;
   const now = deps.now();
   if (rec.lastPolledAtMs !== null && now - rec.lastPolledAtMs < POLL_MIN_MS) return rec;
-  const touched = await cas(deps, scope, rec.requestId, [Phase.Building], () => ({ lastPolledAtMs: now }));
+  // The poll window is reserved INSIDE the transaction (see `windowIsFree`).
+  const touched = await cas(deps, scope, rec.requestId, [Phase.Building], () => ({ lastPolledAtMs: now }), {
+    guard: (r) => windowIsFree(r, now),
+  });
   if (!touched.won || !touched.rec) return await latest(deps, scope, rec);
 
   const cfg = deps.config as BlockMuncherConfig;
   const gh = deps.gh as GitHubPort;
-  const verdict = await verifyReady(gh, cfg, rec.issue.number);
+  const verdict = await verifyReady(gh, rec.issue.number);
   if (verdict.kind === "ready") {
     const out = await cas(deps, scope, rec.requestId, [Phase.Building], () => ({
       phase: Phase.Ready,
       result: verdict.result,
+      readyCheckedAtMs: deps.now(),
+      failureReason: null,
     }));
     return out.rec ?? (await latest(deps, scope, rec));
   }
@@ -617,6 +707,44 @@ async function poll(deps: Deps, scope: Scope, rec: RequestRecord): Promise<Reque
     phase: Phase.NeedsBuild,
     failureReason: reason,
   }));
+  return out.rec ?? (await latest(deps, scope, rec));
+}
+
+/**
+ * A Ready answer is not served forever. While it is fresh it costs nothing; once
+ * stale, ONE caller reserves the window and re-reads the pull request for the
+ * accepted immutable commit:
+ *   • still the open, same-repo pull request for this issue, same head → fresh again;
+ *   • confirmed closed / merged / missing / re-targeted / moved → the link is
+ *     dropped for good (`needs-build`, "moved") — nothing rebuilds by itself;
+ *   • unreadable → nothing changes, and the view says "checking", with no link.
+ */
+async function recheck(deps: Deps, scope: Scope, rec: RequestRecord): Promise<RequestRecord> {
+  if (!rec.issue || !rec.result) return rec;
+  const now = deps.now();
+  if (readyIsFresh(rec, now)) return rec;
+  const accepted = rec.result;
+  const touched = await cas(
+    deps,
+    scope,
+    rec.requestId,
+    [Phase.Ready],
+    () => ({ lastPolledAtMs: now }),
+    { guard: (r) => windowIsFree(r, now) },
+  );
+  if (!touched.won || !touched.rec) return await latest(deps, scope, rec);
+
+  const verdict = await recheckReady(deps.gh as GitHubPort, rec.issue.number, accepted);
+  if (verdict === "unavailable") return touched.rec;
+  const out =
+    verdict === "still-ready"
+      ? await cas(deps, scope, rec.requestId, [Phase.Ready], () => ({ readyCheckedAtMs: deps.now() }))
+      : await cas(deps, scope, rec.requestId, [Phase.Ready], () => ({
+          phase: Phase.NeedsBuild,
+          result: null,
+          readyCheckedAtMs: null,
+          failureReason: MOVED_REASON,
+        }));
   return out.rec ?? (await latest(deps, scope, rec));
 }
 
@@ -693,6 +821,8 @@ async function drive(
     }
     case Phase.Building:
       return poll(deps, scope, rec);
+    case Phase.Ready:
+      return recheck(deps, scope, rec);
     default:
       return rec;
   }
@@ -766,9 +896,9 @@ async function opSave(
     return { rec: { ...rec, originals: req.originals }, owner };
   });
   if (out.kind === "denied") return fail("denied");
-  if (out.kind === "busy") return fail("busy", { view: out.rec ? toView(out.rec) : null });
+  if (out.kind === "busy") return fail("busy", { view: out.rec ? toView(out.rec, deps.now()) : null });
   if (out.kind === "conflict" || out.kind === "quota") return fail("unavailable");
-  return { ok: true, view: toView(out.rec) };
+  return { ok: true, view: toView(out.rec, deps.now()) };
 }
 
 async function opSubmit(
@@ -809,12 +939,12 @@ async function opSubmit(
     };
   });
   if (out.kind === "denied") return fail("denied");
-  if (out.kind === "busy") return fail("busy", { view: out.rec ? toView(out.rec) : null });
+  if (out.kind === "busy") return fail("busy", { view: out.rec ? toView(out.rec, deps.now()) : null });
   if (out.kind === "conflict") return fail("conflict");
   if (out.kind === "quota") return fail("quota");
 
   const rec = await drive(deps, scope, out.rec, true);
-  return { ok: true, view: toView(rec) };
+  return { ok: true, view: toView(rec, deps.now()) };
 }
 
 async function opLookup(
@@ -832,9 +962,9 @@ async function opLookup(
   }
   const rec = await readRecord(deps, scope, id);
   if (!rec) return requestId === null ? { ok: true, view: null } : fail("not-found");
-  if (explicit && rec.phase === Phase.Draft) return fail("bad-request", { view: toView(rec) });
+  if (explicit && rec.phase === Phase.Draft) return fail("bad-request", { view: toView(rec, deps.now()) });
   const next = await drive(deps, scope, rec, explicit);
-  return { ok: true, view: toView(next) };
+  return { ok: true, view: toView(next, deps.now()) };
 }
 
 /** Is this phase one that counts against the single in-flight idea? */
@@ -862,9 +992,10 @@ export async function handleAsk(deps: Deps, uid: string, data: unknown): Promise
       case "retry":
         return await opLookup(deps, scope, req.requestId, true);
     }
-  } catch (err) {
-    // Fixed words only: the cause may carry a provider payload or private text.
-    console.error("[blockMuncherAsk] operation failed:", err instanceof Error ? err.name : "error");
+  } catch {
+    // A fixed line, nothing interpolated: not the error's name, message or stack —
+    // any of them may carry a provider payload or the child's private words.
+    console.error("[blockMuncherAsk] operation failed");
     return fail("unavailable");
   }
 }

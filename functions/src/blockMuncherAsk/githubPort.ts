@@ -5,17 +5,31 @@
 // deployment would use; it is the ONLY place that builds a request, and it
 // builds them only against fixed hosts:
 //
-//   • api.github.com            — Issues and read-only repository data
-//   • raw.githubusercontent.com — the published binary, size-capped
+//   • api.github.com            — Issues (authenticated) and public Pulls /
+//                                 Actions reads (ANONYMOUS)
+//   • raw.githubusercontent.com — the published binary, size-capped, ANONYMOUS
+//
+// ── Which requests carry the Issues token ───────────────────────────────────
+// The bot's installation token is limited to Issues write on the one repository,
+// and it is sent ONLY to the Issues endpoints (create, label, issue / event /
+// comment / marker reads). The Pulls and Actions endpoints would need their own
+// scopes if a fine-grained credential were attached, but the repository is public
+// and they answer anonymously, so those requests — and the Raw fetch — carry NO
+// Authorization header at all. A test pins this.
 //
 // Redirects are never followed (`redirect: "manual"`): a 3xx is a failure, so a
 // moved or hijacked address cannot carry a request somewhere unreviewed.
 //
 // ── How a failed WRITE is classified ────────────────────────────────────────
 // This is what makes "never a second POST" decidable:
-//   • `GhDefiniteError` — GitHub answered and refused (4xx). Nothing was created.
-//   • `GhAmbiguousError` — no answer, a 5xx, a redirect, a body that would not
-//     parse, or a timeout. The write MAY have happened.
+//   • `GhDefiniteError` — the write provably did not happen. Either GitHub's API
+//     answered with an explicit refusal (a listed 4xx status AND its JSON error
+//     body), or no request was ever sent because the installation token could not
+//     be obtained. Safe to retry on an explicit action.
+//   • `GhAmbiguousError` — anything else: no answer, a timeout, a transport loss,
+//     a redirect, a 5xx, an unreadable success body, an unlisted or unexplained
+//     status. The write MAY have happened; it is ambiguous until reconciled, and
+//     this layer never re-sends it (no refresh-and-repeat on a 401 either).
 // Reads throw `GhAmbiguousError` for anything but a clean answer; the service
 // treats that as "unavailable" and fails closed.
 
@@ -24,6 +38,7 @@ import {
   BLOCK_MUNCHER_REPO,
   RAW_MAX_BYTES,
   RAW_ORIGIN,
+  WORKFLOW_FILE,
 } from "./config.js";
 
 export interface GhUser {
@@ -61,7 +76,7 @@ export interface GhPull {
 export interface GhEvent {
   event: string;
   label: string | null;
-  actor: { login: string; id: number } | null;
+  actor: GhUser | null;
   createdAt: string;
 }
 export interface GhRun {
@@ -76,9 +91,11 @@ export type RawResult =
   | { kind: "error" };
 
 export class GhDefiniteError extends Error {
-  constructor(readonly status: number) {
-    super(`github rejected the request (${status})`);
+  readonly status: number;
+  constructor(status: number) {
+    super("github write refused");
     this.name = "GhDefiniteError";
+    this.status = status;
   }
 }
 export class GhAmbiguousError extends Error {
@@ -106,11 +123,11 @@ export interface GitHubPort {
   listIssueEvents(issueNumber: number): Promise<GhEvent[] | null>;
   /** `null` when the list could not be read completely. */
   listIssueComments(issueNumber: number): Promise<GhComment[] | null>;
-  /** `null` when the pull request does not exist. */
+  /** Anonymous. `null` when the pull request does not exist. */
   getPull(pullNumber: number): Promise<GhPull | null>;
-  /** `complete: false` means the count cannot be trusted. */
+  /** Anonymous. `complete: false` means the count cannot be trusted. */
   listWorkflowRuns(sinceIso: string): Promise<{ complete: boolean; runs: GhRun[] }>;
-  /** Exact bytes of a public Raw URL, capped. Never follows a redirect. */
+  /** Anonymous. Exact bytes of a public Raw URL, capped. Never follows a redirect. */
   fetchRaw(url: string, maxBytes: number): Promise<RawResult>;
 }
 
@@ -121,6 +138,15 @@ type FetchLike = (url: string, init?: Record<string, unknown>) => Promise<Respon
 const REQUEST_TIMEOUT_MS = 12_000;
 const PAGE_LIMIT = 3;
 const PER_PAGE = 100;
+const USER_AGENT = "first-principles-engine-block-muncher-ask";
+
+/** The statuses that, WITH a GitHub JSON error body, prove a write did not happen. */
+const EXPLICIT_REFUSALS: ReadonlySet<number> = new Set([400, 401, 403, 404, 410, 422, 429]);
+
+/** The one Raw address shape: fixed host, this repository, a full commit, the fixed path. */
+const RAW_URL = new RegExp(
+  `^${RAW_ORIGIN.replace(/[.]/g, "\\.")}/${BLOCK_MUNCHER_REPO}/[0-9a-f]{40}/assets/js/binary\\.js$`,
+);
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -205,7 +231,7 @@ function mapEvent(v: unknown): GhEvent {
   }
   const actor =
     isRecord(v.actor) && typeof v.actor.login === "string" && typeof v.actor.id === "number"
-      ? { login: v.actor.login, id: v.actor.id }
+      ? mapUser(v.actor)
       : null;
   const label = isRecord(v.label) && typeof v.label.name === "string" ? v.label.name : null;
   return { event: v.event, label, actor, createdAt: v.created_at };
@@ -224,11 +250,16 @@ function timeoutSignal(ms: number): AbortSignal | undefined {
 }
 
 export interface GitHubPortOptions {
-  token: string;
+  /**
+   * The Issues-write installation token. Called once per Issues request, never
+   * for a public read, and its failure is a "not sent" for a write.
+   */
+  getToken: () => Promise<string>;
   botLogin: string;
-  workflowFile: string;
   fetchImpl?: FetchLike;
 }
+
+type Auth = "issues-token" | "anonymous";
 
 export function createGitHubPort(options: GitHubPortOptions): GitHubPort {
   const fetchImpl: FetchLike = options.fetchImpl ?? ((url, init) => fetch(url, init as RequestInit));
@@ -237,8 +268,20 @@ export function createGitHubPort(options: GitHubPortOptions): GitHubPort {
   const send = async (
     method: "GET" | "POST",
     path: string,
+    auth: Auth,
     body?: unknown,
   ): Promise<{ status: number; json: unknown }> => {
+    let authorization: Record<string, string> = {};
+    if (auth === "issues-token") {
+      let token: string;
+      try {
+        token = await options.getToken();
+      } catch {
+        // No request has been made, so nothing could have been written.
+        throw method === "POST" ? new GhDefiniteError(0) : new GhAmbiguousError("no credential");
+      }
+      authorization = { Authorization: `Bearer ${token}` };
+    }
     let res: Response;
     try {
       res = await fetchImpl(`${API_ORIGIN}${path}`, {
@@ -246,10 +289,10 @@ export function createGitHubPort(options: GitHubPortOptions): GitHubPort {
         redirect: "manual",
         signal: timeoutSignal(REQUEST_TIMEOUT_MS),
         headers: {
-          Authorization: `Bearer ${options.token}`,
+          ...authorization,
           Accept: "application/vnd.github+json",
           "X-GitHub-Api-Version": "2022-11-28",
-          "User-Agent": "first-principles-engine-block-muncher-ask",
+          "User-Agent": USER_AGENT,
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -268,18 +311,28 @@ export function createGitHubPort(options: GitHubPortOptions): GitHubPort {
     return { status: res.status, json };
   };
 
-  /** A write's answer: 2xx is success, other 4xx is a clean refusal. */
+  /**
+   * A write's answer. 2xx with a readable body is success. Only a listed 4xx WITH
+   * GitHub's JSON error body is a clean refusal; every other answer — an unreadable
+   * success, an unlisted or unexplained status — may have written, so is ambiguous.
+   */
   const write = async (path: string, body: unknown): Promise<unknown> => {
-    const { status, json } = await send("POST", path, body);
+    const { status, json } = await send("POST", path, "issues-token", body);
     if (status >= 200 && status < 300) {
       if (json === null) throw new GhAmbiguousError("unreadable success");
       return json;
     }
-    throw new GhDefiniteError(status);
+    if (EXPLICIT_REFUSALS.has(status) && isRecord(json) && typeof json.message === "string") {
+      throw new GhDefiniteError(status);
+    }
+    throw new GhAmbiguousError("unclear status");
   };
 
-  const read = async (path: string): Promise<{ status: number; json: unknown }> => {
-    const answer = await send("GET", path);
+  const read = async (
+    path: string,
+    auth: Auth,
+  ): Promise<{ status: number; json: unknown }> => {
+    const answer = await send("GET", path, auth);
     if (answer.status === 404) return answer;
     if (answer.status < 200 || answer.status >= 300) throw new GhAmbiguousError("read refused");
     if (answer.json === null) throw new GhAmbiguousError("unreadable read");
@@ -289,7 +342,7 @@ export function createGitHubPort(options: GitHubPortOptions): GitHubPort {
   const readPages = async (pathFor: (page: number) => string): Promise<unknown[] | null> => {
     const out: unknown[] = [];
     for (let page = 1; page <= PAGE_LIMIT; page += 1) {
-      const { status, json } = await read(pathFor(page));
+      const { status, json } = await read(pathFor(page), "issues-token");
       if (status === 404 || !Array.isArray(json)) return null;
       out.push(...json);
       if (json.length < PER_PAGE) return out;
@@ -320,7 +373,7 @@ export function createGitHubPort(options: GitHubPortOptions): GitHubPort {
     },
 
     async getIssue(issueNumber) {
-      const { status, json } = await read(`${repoPath}/issues/${issueNumber}`);
+      const { status, json } = await read(`${repoPath}/issues/${issueNumber}`, "issues-token");
       return status === 404 ? null : mapIssue(json);
     },
 
@@ -351,13 +404,14 @@ export function createGitHubPort(options: GitHubPortOptions): GitHubPort {
     },
 
     async getPull(pullNumber) {
-      const { status, json } = await read(`${repoPath}/pulls/${pullNumber}`);
+      const { status, json } = await read(`${repoPath}/pulls/${pullNumber}`, "anonymous");
       return status === 404 ? null : mapPull(json);
     },
 
     async listWorkflowRuns(sinceIso) {
       const { json } = await read(
-        `${repoPath}/actions/workflows/${encodeURIComponent(options.workflowFile)}/runs?created=${encodeURIComponent(`>=${sinceIso}`)}&per_page=${PER_PAGE}`,
+        `${repoPath}/actions/workflows/${encodeURIComponent(WORKFLOW_FILE)}/runs?created=${encodeURIComponent(`>=${sinceIso}`)}&per_page=${PER_PAGE}`,
+        "anonymous",
       );
       if (!isRecord(json) || !Array.isArray(json.workflow_runs) || typeof json.total_count !== "number") {
         throw new GhAmbiguousError("bad runs");
@@ -372,21 +426,16 @@ export function createGitHubPort(options: GitHubPortOptions): GitHubPort {
     },
 
     async fetchRaw(url, maxBytes) {
-      // Only the one fixed Raw host, only this repository, never a query.
-      if (
-        !url.startsWith(`${RAW_ORIGIN}/${BLOCK_MUNCHER_REPO}/`) ||
-        url.includes("?") ||
-        url.includes("#")
-      ) {
-        return { kind: "error" };
-      }
+      // Only the one fixed Raw host, this repository, a full commit and the
+      // fixed binary path — never a query, never a fragment, never anything else.
+      if (!RAW_URL.test(url)) return { kind: "error" };
       let res: Response;
       try {
         res = await fetchImpl(url, {
           method: "GET",
           redirect: "manual",
           signal: timeoutSignal(REQUEST_TIMEOUT_MS),
-          headers: { "User-Agent": "first-principles-engine-block-muncher-ask" },
+          headers: { "User-Agent": USER_AGENT },
         });
       } catch {
         return { kind: "error" };

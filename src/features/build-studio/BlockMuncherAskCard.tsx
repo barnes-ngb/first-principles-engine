@@ -9,8 +9,10 @@
  *
  * ── The flow a child sees ───────────────────────────────────────────────
  * Two fixed questions (*What do you want to change?* / *How will you know it
- * worked?*), typed or dictated with the browser's own dictation — never a
- * recording sent anywhere. Then a REVIEW step shows exactly the two lines that
+ * worked?*), typed or dictated with the browser's own dictation. Dictation is the
+ * browser's speech recognition (which the browser, not this app, runs and may
+ * serve from its vendor); this app records no audio and only the resulting TEXT
+ * is passed to this app's endpoint. Then a REVIEW step shows exactly the two lines that
  * would be posted and says, in plain words, that everyone can read them. Nothing
  * leaves the tablet until the child taps **Send to public GitHub**. The review
  * lines are their own fields: editing them never touches the child's own words,
@@ -25,7 +27,7 @@
  * It writes no hours, no mastery and no usage of any kind.
  */
 
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
 import Link from '@mui/material/Link'
@@ -64,6 +66,25 @@ export default function BlockMuncherAskCard({ familyId, childId }: BlockMuncherA
 
 const buttonSx = { textTransform: 'none', fontWeight: 700, minHeight: 56 } as const
 
+/** The four pieces of text the card holds: the child's own words, and the separate public lines. */
+type Field = 'want' | 'how' | 'publicWant' | 'publicHow'
+type Words = Record<Field, string>
+
+/** What the server holds privately for this owner's idea, for one field. */
+function serverDraftOf(view: AskView | null, field: Field): string {
+  if (!view) return ''
+  switch (field) {
+    case 'want':
+      return view.originals?.want ?? ''
+    case 'how':
+      return view.originals?.how ?? ''
+    case 'publicWant':
+      return view.publicLines?.want ?? ''
+    case 'publicHow':
+      return view.publicLines?.how ?? ''
+  }
+}
+
 /** What the retry button says, by what the idea is waiting on. */
 function retryLabel(view: AskView): string {
   switch (view.state) {
@@ -87,12 +108,28 @@ function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
   const { entry, actions } = useBlockMuncherAsk(owner)
   const view = entry.view
 
-  // Words: what this tablet already kept for this owner, else what the server did.
+  // ── The words ─────────────────────────────────────────────────────────
+  // Each field's value is DERIVED, never copied into state on arrival:
+  //
+  //   a local edit (typing, dictation or an explicit clear)
+  //     else what this tablet last stored for this owner
+  //     else the private copy the server holds for this owner
+  //     else nothing.
+  //
+  // So the server's copy can arrive late (a cleared browser, another visit) and
+  // fill an untouched field without ever overwriting a word the child has typed,
+  // and an explicit clear — an empty string — is an edit that stays cleared. The
+  // card is keyed by owner, so switching family or child starts from no edits.
   const kept = useMemo(() => readPending(owner), [owner])
-  const [want, setWant] = useState(kept?.want ?? '')
-  const [how, setHow] = useState(kept?.how ?? '')
-  const [publicWant, setPublicWant] = useState(kept?.publicWant ?? '')
-  const [publicHow, setPublicHow] = useState(kept?.publicHow ?? '')
+  const [edits, setEdits] = useState<Partial<Words>>({})
+  const draft = (field: Field): string =>
+    edits[field] ?? (kept?.[field] || serverDraftOf(view, field))
+  const want = draft('want')
+  const how = draft('how')
+  const publicWant = draft('publicWant')
+  const publicHow = draft('publicHow')
+  const edit = (patch: Partial<Words>) => setEdits((prev) => ({ ...prev, ...patch }))
+
   const [step, setStep] = useState<'write' | 'review'>(kept?.publicWant ? 'review' : 'write')
   const [open, setOpen] = useState(false)
   /** The grown-up setup panel is its own thing, so finishing setup never opens the form. */
@@ -103,39 +140,26 @@ function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
   /** The public text the review step last filled in on its own (so edits are noticed). */
   const derived = useRef({ want: '', how: '' })
 
-  // A tablet that had nothing kept adopts the server's private copy once it
-  // arrives (a cleared browser, another visit) — never over words already typed.
-  const adopted = useRef(false)
-  if (!adopted.current && view?.originals && !want && !how) {
-    adopted.current = true
-    setWant(view.originals.want)
-    setHow(view.originals.how)
-    if (view.publicLines) {
-      setPublicWant(view.publicLines.want)
-      setPublicHow(view.publicLines.how)
-    }
-  }
-
-  const words = useCallback(
-    (next: Partial<{ want: string; how: string; publicWant: string; publicHow: string }> = {}) => ({
-      want,
-      how,
-      publicWant,
-      publicHow,
-      ...next,
-    }),
-    [want, how, publicWant, publicHow],
-  )
+  const words = (next: Partial<Words> = {}): Words => ({
+    want,
+    how,
+    publicWant,
+    publicHow,
+    ...next,
+  })
 
   /** Keep every keystroke where a reload can find it. */
-  const remember = (next: Partial<{ want: string; how: string; publicWant: string; publicHow: string }>) => {
+  const remember = (next: Partial<Words>) => {
     const w = words(next)
     if (w.want || w.how || w.publicWant || w.publicHow) keepWords(owner, w)
   }
 
   const voiceProfile = useMemo(
     // Always the browser's own dictation: the recording (Whisper) route is never
-    // selected here, so no audio can leave the tablet from this card.
+    // selected here. That is the browser's speech recognition, which may itself be
+    // served by the browser vendor's service — this app does not control that and
+    // does not claim it stays on the device. Only the resulting TEXT is passed to
+    // this app's endpoint; no audio is recorded, kept or sent by the app.
     () => ({ id: childId, voiceInputEnhanced: false }),
     [childId],
   )
@@ -231,12 +255,9 @@ function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
             fullWidth
             onClick={() => {
               actions.startNew()
-              setWant('')
-              setHow('')
-              setPublicWant('')
-              setPublicHow('')
+              // An explicit clear: empty edits that outrank the old stored/server draft.
+              edit({ want: '', how: '', publicWant: '', publicHow: '' })
               setStep('write')
-              adopted.current = true
             }}
             sx={buttonSx}
           >
@@ -284,7 +305,7 @@ function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
           label={ASK_PROMPT_WANT}
           value={publicWant}
           onChange={(e) => {
-            setPublicWant(e.target.value)
+            edit({ publicWant: e.target.value })
             remember({ publicWant: e.target.value })
           }}
           multiline
@@ -298,7 +319,7 @@ function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
           label={ASK_PROMPT_HOW}
           value={publicHow}
           onChange={(e) => {
-            setPublicHow(e.target.value)
+            edit({ publicHow: e.target.value })
             remember({ publicHow: e.target.value })
           }}
           multiline
@@ -347,7 +368,7 @@ function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
           label={ASK_PROMPT_WANT}
           value={want}
           onChange={(e) => {
-            setWant(e.target.value)
+            edit({ want: e.target.value })
             remember({ want: e.target.value })
           }}
           multiline
@@ -362,7 +383,7 @@ function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
             size="large"
             onTranscript={(text) => {
               const next = `${want} ${text}`.trim()
-              setWant(next)
+              edit({ want: next })
               remember({ want: next })
             }}
           />
@@ -373,7 +394,7 @@ function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
           label={ASK_PROMPT_HOW}
           value={how}
           onChange={(e) => {
-            setHow(e.target.value)
+            edit({ how: e.target.value })
             remember({ how: e.target.value })
           }}
           multiline
@@ -388,7 +409,7 @@ function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
             size="large"
             onTranscript={(text) => {
               const next = `${how} ${text}`.trim()
-              setHow(next)
+              edit({ how: next })
               remember({ how: next })
             }}
           />
@@ -412,8 +433,7 @@ function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
           const w = wantUnedited ? nextWant : publicWant
           const h = howUnedited ? nextHow : publicHow
           derived.current = { want: nextWant, how: nextHow }
-          setPublicWant(w)
-          setPublicHow(h)
+          edit({ publicWant: w, publicHow: h })
           remember({ publicWant: w, publicHow: h })
           setStep('review')
           // Keep the child's own words privately; a failed save loses nothing.

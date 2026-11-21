@@ -8,12 +8,14 @@
 // no live id. This file is a test helper and is imported by tests only.
 
 import {
-  readBlockMuncherConfig,
-  TRUSTED_RESULT_AUTHOR,
+  BASE_BRANCH,
   BLOCK_MUNCHER_REPO,
+  TRUSTED_RESULT_AUTHOR,
+  branchForIssue,
+  readBlockMuncherConfig,
   type BlockMuncherConfig,
 } from "./config.js";
-import { branchFor, previewUrlFor, rawUrlFor } from "./contract.js";
+import { previewUrlFor, rawUrlFor } from "./contract.js";
 import {
   GhAmbiguousError,
   GhDefiniteError,
@@ -32,15 +34,15 @@ import type { Db, DocRef, DocSnap, Tx } from "./service.js";
 
 // ── Configuration ───────────────────────────────────────────────────────────
 
-export const TEST_CONFIG = readBlockMuncherConfig({
-  BLOCK_MUNCHER_BOT_LOGIN: "bm-ask-bot",
+/** Synthetic identities only: nothing here is a real App, installation or bot. */
+export const TEST_ENV = {
+  BLOCK_MUNCHER_BOT_LOGIN: "bm-ask-app[bot]",
   BLOCK_MUNCHER_BOT_ID: "777001",
-  BLOCK_MUNCHER_WORKFLOW_FILE: "kid-request.yml",
-  BLOCK_MUNCHER_BASE_BRANCH: "main",
-  BLOCK_MUNCHER_BRANCH_TEMPLATE: "kid-request/issue-{issue}",
-  BLOCK_MUNCHER_RAW_PATH_TEMPLATE: "previews/{sha}/game.bin",
-  BLOCK_MUNCHER_PAGES_PATH_TEMPLATE: "/block-muncher/previews/pr-{pr}-{sha}/",
-}) as BlockMuncherConfig;
+  BLOCK_MUNCHER_APP_ID: "424242",
+  BLOCK_MUNCHER_INSTALLATION_ID: "9090909",
+} as const;
+
+export const TEST_CONFIG = readBlockMuncherConfig(TEST_ENV) as BlockMuncherConfig;
 
 // ── Fake Firestore ──────────────────────────────────────────────────────────
 
@@ -198,7 +200,7 @@ export function createFakeGitHub(config: BlockMuncherConfig = TEST_CONFIG, now: 
         state: "open",
         title: input.title,
         body: input.body,
-        user: { login: config.botLogin, id: config.botId, type: "User" },
+        user: { login: config.botLogin, id: config.botId, type: "Bot" },
         labels: [],
         isPullRequest: false,
       };
@@ -212,7 +214,10 @@ export function createFakeGitHub(config: BlockMuncherConfig = TEST_CONFIG, now: 
       if (fake.lookup === "unavailable") return { kind: "unavailable" };
       if (fake.lookup === "absent") return { kind: "absent" };
       for (const issue of fake.issues.values()) {
-        if ((issue.body ?? "").includes(`Request: ${marker}`) && issue.user.login === config.botLogin) {
+        // Like the real search, this filters by marker only: whether the author is
+        // exactly the configured bot is the SERVICE's check, and the tests need it
+        // to see issues that are not.
+        if ((issue.body ?? "").includes(`Request: ${marker}`)) {
           return { kind: "found", issue: structuredCloneIssue(issue) };
         }
       }
@@ -239,7 +244,7 @@ export function createFakeGitHub(config: BlockMuncherConfig = TEST_CONFIG, now: 
         list.push({
           event: "labeled",
           label,
-          actor: { login: config.botLogin, id: config.botId },
+          actor: { login: config.botLogin, id: config.botId, type: "Bot" },
           createdAt: new Date(now()).toISOString(),
         });
         fake.events.set(n, list);
@@ -263,10 +268,15 @@ export function createFakeGitHub(config: BlockMuncherConfig = TEST_CONFIG, now: 
       return pull ? { ...pull } : null;
     },
 
-    async listWorkflowRuns() {
+    async listWorkflowRuns(sinceIso) {
       fake.calls.runs = (fake.calls.runs ?? 0) + 1;
       if (fake.runsFail) throw new GhAmbiguousError("runs down");
-      return { complete: fake.runsComplete, runs: [...fake.runs] };
+      // Like the real list: only runs created at or after the requested instant.
+      const since = Date.parse(sinceIso);
+      return {
+        complete: fake.runsComplete,
+        runs: fake.runs.filter((r) => Date.parse(r.createdAt) >= since),
+      };
     },
 
     async fetchRaw(url) {
@@ -283,7 +293,7 @@ const structuredCloneIssue = (i: GhIssue): GhIssue => ({ ...i, labels: [...i.lab
 
 // ── Publishing a result the way the workflow would ──────────────────────────
 
-export const botUser = { ...TRUSTED_RESULT_AUTHOR, type: "Bot" } as const;
+export const botUser = { ...TRUSTED_RESULT_AUTHOR } as const;
 
 export interface PublishInput {
   issue: number;
@@ -300,32 +310,50 @@ export interface PublishInput {
   baseRef?: string;
   prState?: "open" | "closed";
   skipPull?: boolean;
+  /** A whole replacement body (a forged or altered comment). */
+  body?: string;
 }
 
 export const commitOf = (n: number): string => sha256Hex(`commit-${n}`).slice(0, 40);
 
-export function resultBody(i: { issue: number; pr: number; commit: string; sha256: string }): string {
+/** The fixed note the game workflow writes on every success. */
+export const RESULT_NOTE_LINE =
+  "Automatic description of the intended change; it is unreviewed and may not match the code. Check the preview and the diff.";
+
+export const DEFAULT_BULLETS = [
+  "Daytime now lasts 70 seconds instead of 60 before night falls.",
+  "Start the preview build, then begin a new game from the title.",
+  "Check that the top text says DAY 1 with 70s until night.",
+] as const;
+
+/** The comment exactly as the game workflow writes it (LF line endings, no final newline). */
+export function resultBody(i: {
+  pr: number;
+  commit: string;
+  sha256: string;
+  bullets?: readonly string[];
+}): string {
   return [
-    "<!-- block-muncher-kid-request-result v1 -->",
-    `Preview ready for issue #${i.issue}.`,
-    `Pull request: #${i.pr}`,
-    `Commit: ${i.commit}`,
-    `SHA-256: ${i.sha256}`,
+    `A proposed change is open for an owner to review: https://github.com/barnes-ngb/block-muncher/pull/${i.pr}`,
+    `Preview: https://barnes-ngb.github.io/block-muncher/preview/?commit=${i.commit}&sha256=${i.sha256}`,
+    "",
+    RESULT_NOTE_LINE,
+    ...(i.bullets ?? DEFAULT_BULLETS).map((b) => `- ${b}`),
   ].join("\n");
 }
 
 /** Put a result, its pull request and its binary where the verifier looks. */
-export function publishResult(gh: FakeGitHub, input: PublishInput, config: BlockMuncherConfig = TEST_CONFIG): string {
+export function publishResult(gh: FakeGitHub, input: PublishInput): string {
   const bytes = input.bytes ?? new TextEncoder().encode(`game-binary-${input.commit}`);
   const sha256 = input.digest ?? sha256Hex(bytes);
-  const parsed = { issue: input.issue, pr: input.pr, commit: input.commit, sha256 };
+  const parsed = { pr: input.pr, commit: input.commit, sha256 };
   const author = input.author ?? botUser;
   const created = "2026-11-21T10:00:00Z";
   const list = gh.comments.get(input.issue) ?? [];
   list.push({
     id: 5000 + list.length,
     user: { ...author },
-    body: resultBody(parsed),
+    body: input.body ?? resultBody(parsed),
     createdAt: created,
     updatedAt: input.edited ? "2026-11-21T10:05:00Z" : created,
   });
@@ -336,14 +364,14 @@ export function publishResult(gh: FakeGitHub, input: PublishInput, config: Block
       state: input.prState ?? "open",
       merged: false,
       headSha: input.headSha ?? input.commit,
-      headRef: input.headRef ?? branchFor(config, input.issue),
+      headRef: input.headRef ?? branchForIssue(input.issue),
       headRepo: input.headRepo === undefined ? BLOCK_MUNCHER_REPO : input.headRepo,
-      baseRef: input.baseRef ?? config.baseBranch,
+      baseRef: input.baseRef ?? BASE_BRANCH,
       baseRepo: BLOCK_MUNCHER_REPO,
     });
   }
-  gh.raw.set(rawUrlFor(config, parsed), bytes);
-  return previewUrlFor(config, parsed);
+  gh.raw.set(rawUrlFor(parsed), bytes);
+  return previewUrlFor(parsed);
 }
 
 export { newMarker };
