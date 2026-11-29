@@ -682,6 +682,50 @@ describe("the public build's capacity", () => {
     expect(posts).toBe(1);
     expect(w.gh.calls.addLabel).toBe(1);
   });
+
+  it("a stale successful capacity answer cannot restart the label after a competing definite refusal", async () => {
+    const w = makeWorld();
+    const e = await enroll(w);
+    const realRuns = w.gh.listWorkflowRuns.bind(w.gh);
+    const rec = () => w.db.peek(w.db.paths(REQUESTS)[0]) as { phase: string; labelAttempts: number };
+
+    // Caller A files the issue; its pre-label capacity check is held (read), then answers "ok" late.
+    let asked = 0;
+    let releaseA!: () => void;
+    const aGate = new Promise<void>((r) => (releaseA = r));
+    let aRead!: () => void;
+    const aReached = new Promise<void>((r) => (aRead = r));
+    w.gh.listWorkflowRuns = async (since) => {
+      asked += 1;
+      if (asked === 1) return realRuns(since); // room for the issue
+      w.gh.listWorkflowRuns = realRuns; // later checks are real (and have room)
+      const answer = await realRuns(since);
+      aRead();
+      await aGate;
+      return answer;
+    };
+    const a = submit(w, e, 1);
+    await aReached;
+    expect(rec().phase).toBe("issue-bound");
+
+    // Caller B (a passive status call) starts the label, and GitHub definitely refuses it.
+    w.gh.labelFailure = "definite";
+    expect(okView(await call(w, e, "status", { requestId: rid(1) })).state).toBe("sent-held");
+    expect(w.gh.calls.addLabel).toBe(1);
+    expect(rec().phase).toBe("build-held");
+    expect(rec().labelAttempts).toBe(1);
+
+    // A's stale "ok" arrives: it must not reserve Labeling or POST again.
+    releaseA();
+    expect(okView(await a).state).toBe("sent-held");
+    expect(w.gh.calls.addLabel).toBe(1);
+    expect(rec().phase).toBe("build-held");
+    expect(rec().labelAttempts).toBe(1);
+
+    // A manual retry still works, once, after the history is confirmed.
+    expect(okView(await call(w, e, "retry", { requestId: rid(1) })).state).toBe("building");
+    expect(w.gh.calls.addLabel).toBe(2);
+  });
 });
 
 describe("Ready: only a verified, exact result", () => {

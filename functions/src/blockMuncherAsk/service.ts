@@ -596,10 +596,16 @@ async function holdBuild(
       : [Phase.Labeling],
     () => ({ phase: Phase.BuildHeld, holdReason: reason }),
     ownAttempt === undefined
-      ? undefined
+      ? // A capacity answer is only good for the exact state it was asked from.
+        { guard: (r) => sameLabelState(r, rec) }
       : { guard: (r) => r.labelAttempts === ownAttempt },
   );
   return out.rec ?? (await latest(deps, scope, rec));
+}
+
+/** The transaction's record is still in the phase and label attempt the caller started from. */
+function sameLabelState(current: RequestRecord, origin: RequestRecord): boolean {
+  return current.phase === origin.phase && current.labelAttempts === origin.labelAttempts;
 }
 
 /** Apply the label ONCE, after proving the public build has room. */
@@ -620,7 +626,8 @@ async function startLabel(deps: Deps, scope: Scope, rec: RequestRecord): Promise
       holdReason: null,
     }),
     // A backstop: a label POST that was ever ambiguous is never reserved again.
-    { guard: (r) => r.labelAmbiguousAtMs === null },
+    // A capacity "ok" is stale if the phase or attempt count moved since it was asked.
+    { guard: (r) => r.labelAmbiguousAtMs === null && sameLabelState(r, rec) },
   );
   if (!reserved.won || !reserved.rec) return await latest(deps, scope, rec);
 
