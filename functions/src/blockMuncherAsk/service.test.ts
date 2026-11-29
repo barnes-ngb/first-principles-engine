@@ -617,6 +617,71 @@ describe("the public build's capacity", () => {
     expect(okView(await call(w, e, "retry", { requestId: rid(1) })).state).toBe("building");
     expect(w.gh.calls.createIssue).toBe(1);
   });
+
+  it("a late 'full' capacity check never demotes another caller's active Labeling reservation", async () => {
+    const w = makeWorld();
+    const e = await enroll(w);
+    const realRuns = w.gh.listWorkflowRuns.bind(w.gh);
+    let asked = 0;
+    w.gh.listWorkflowRuns = async (since) => {
+      asked += 1;
+      return asked === 1 ? realRuns(since) : { complete: true, runs: [1, 2, 3, 4, 5].map(start) };
+    };
+    expect(okView(await submit(w, e, 1)).state).toBe("sent-held");
+    expect(w.gh.calls.addLabel ?? 0).toBe(0);
+
+    // Caller B's capacity check starts first and is held, then answers "full" late.
+    let releaseB!: () => void;
+    const bGate = new Promise<void>((r) => (releaseB = r));
+    let bEntered!: () => void;
+    const bReached = new Promise<void>((r) => (bEntered = r));
+    w.gh.listWorkflowRuns = async () => {
+      w.gh.listWorkflowRuns = realRuns; // later checks are real
+      bEntered();
+      await bGate;
+      return { complete: true, runs: [1, 2, 3, 4, 5].map(start) };
+    };
+    const b = call(w, e, "retry", { requestId: rid(1) });
+    await bReached;
+
+    // Caller A passes capacity, reserves Labeling, and its label POST is held.
+    let releaseA!: () => void;
+    const aGate = new Promise<void>((r) => (releaseA = r));
+    let aEntered!: () => void;
+    const aReached = new Promise<void>((r) => (aEntered = r));
+    const realAdd = w.gh.addLabel.bind(w.gh);
+    let posts = 0;
+    w.gh.addLabel = async (n, label) => {
+      posts += 1;
+      aEntered();
+      await aGate;
+      w.gh.labelFailure = "lost-before"; // the held POST ends with no clear answer
+      return realAdd(n, label);
+    };
+    const a = call(w, e, "retry", { requestId: rid(1) });
+    await aReached;
+    expect(posts).toBe(1);
+    expect(w.db.peek(w.db.paths(REQUESTS)[0])?.phase).toBe("labeling");
+
+    // B's stale answer arrives while A's POST is in flight: still Labeling.
+    releaseB();
+    await b;
+    const mid = () => w.db.peek(w.db.paths(REQUESTS)[0]) as { phase: string; labelAmbiguousAtMs: number | null };
+    expect(mid().phase).toBe("labeling");
+
+    // An explicit retry sends no second POST.
+    expect(okView(await call(w, e, "retry", { requestId: rid(1) })).state).toBe("sending");
+    expect(posts).toBe(1);
+
+    // A's ambiguous result persists its marker; still no second POST.
+    releaseA();
+    await a;
+    expect(mid().phase).toBe("labeling");
+    expect(mid().labelAmbiguousAtMs).not.toBeNull();
+    expect(okView(await call(w, e, "retry", { requestId: rid(1) })).state).toBe("sending");
+    expect(posts).toBe(1);
+    expect(w.gh.calls.addLabel).toBe(1);
+  });
 });
 
 describe("Ready: only a verified, exact result", () => {

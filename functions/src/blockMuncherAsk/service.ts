@@ -582,13 +582,22 @@ async function holdBuild(
   scope: Scope,
   rec: RequestRecord,
   reason: string,
+  /** Set only by the caller that owns the Labeling reservation (its attempt number). */
+  ownAttempt?: number,
 ): Promise<RequestRecord> {
+  // Without an owned reservation, only a not-yet-labeling record may be held: a stale
+  // capacity answer must never demote another caller's active Labeling reservation.
   const out = await cas(
     deps,
     scope,
     rec.requestId,
-    [Phase.IssueBound, Phase.Labeling, Phase.BuildHeld],
+    ownAttempt === undefined
+      ? [Phase.IssueBound, Phase.BuildHeld]
+      : [Phase.Labeling],
     () => ({ phase: Phase.BuildHeld, holdReason: reason }),
+    ownAttempt === undefined
+      ? undefined
+      : { guard: (r) => r.labelAttempts === ownAttempt },
   );
   return out.rec ?? (await latest(deps, scope, rec));
 }
@@ -621,7 +630,7 @@ async function startLabel(deps: Deps, scope: Scope, rec: RequestRecord): Promise
   } catch (err) {
     if (err instanceof GhDefiniteError) {
       // GitHub clearly refused (or no request was sent): nothing was written.
-      return holdBuild(deps, scope, reserved.rec, "label-rejected");
+      return holdBuild(deps, scope, reserved.rec, "label-rejected", reserved.rec.labelAttempts);
     }
     // No clear answer: the label MAY be on. Remember that, permanently, so no path
     // can apply it again — only a read that finds it can move this record on.
