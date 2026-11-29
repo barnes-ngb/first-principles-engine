@@ -141,7 +141,7 @@ describe('a shown Ready during a transient outage', () => {
         `fpe.bmAsk.pending.v1:${FAMILY}:c1`,
         JSON.stringify({ requestId: id, want: 'a', how: 'b', publicWant: 'a', publicHow: 'b' }),
       )
-      const url = 'https://example.test/preview'
+      const url = `https://barnes-ngb.github.io/block-muncher/preview/?commit=${'c'.repeat(40)}&sha256=${'d'.repeat(64)}`
       const actions: unknown[] = []
       let offline = false
       setAskTransportForTests(async (d) => {
