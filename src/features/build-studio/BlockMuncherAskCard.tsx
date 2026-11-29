@@ -123,7 +123,7 @@ function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
   const kept = useMemo(() => readPending(owner), [owner])
   const [edits, setEdits] = useState<Partial<Words>>({})
   const draft = (field: Field): string =>
-    edits[field] ?? (kept?.[field] || serverDraftOf(view, field))
+    edits[field] ?? (kept ? kept[field] : serverDraftOf(view, field))
   const want = draft('want')
   const how = draft('how')
   const publicWant = draft('publicWant')
@@ -151,7 +151,9 @@ function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
   /** Keep every keystroke where a reload can find it. */
   const remember = (next: Partial<Words>) => {
     const w = words(next)
-    if (w.want || w.how || w.publicWant || w.publicHow) keepWords(owner, w)
+    // An explicit clear is stored too, but only under an id that already exists:
+    // opening untouched blank UI never mints one.
+    if (w.want || w.how || w.publicWant || w.publicHow || readPending(owner)) keepWords(owner, w)
   }
 
   const voiceProfile = useMemo(
@@ -201,6 +203,23 @@ function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
   }
 
   // ── An idea already in hand: say what is actually true of it ────────────
+  if (view && entry.checking) {
+    // Hold the submitted state: no play link, no fresh-build claim, no edit form.
+    return (
+      <Stack spacing={1.5} aria-live="polite">
+        <Alert severity="info">Checking on your change. It will show up here again when we can reach it.</Alert>
+        {view.publicLines && (
+          <Stack spacing={0.5} sx={{ pl: 1, borderLeft: 3, borderColor: 'divider' }}>
+            <Typography variant="caption" color="text.secondary">
+              What was posted for everyone to read
+            </Typography>
+            <Typography variant="body2">{view.publicLines.want}</Typography>
+            <Typography variant="body2">{view.publicLines.how}</Typography>
+          </Stack>
+        )}
+      </Stack>
+    )
+  }
   if (view && view.state !== 'saved') {
     return (
       <Stack spacing={1.5} aria-live="polite">

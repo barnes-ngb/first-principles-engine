@@ -54,9 +54,15 @@ export interface AskEntry {
   /** A fixed sentence, or null. Never server text. */
   message: string | null
   problems: { want?: PublicTextProblem; how?: PublicTextProblem } | null
+  /**
+   * A shown Ready could not be re-confirmed (transient outage). The same request's
+   * view stays, without its play link, until a status answer settles it.
+   */
+  checking: boolean
 }
 
 const EMPTY: AskEntry = {
+  checking: false,
   enrolled: false,
   loaded: false,
   view: null,
@@ -153,6 +159,7 @@ function apply(
         enrolled: false,
         loaded: true,
         view: null,
+        checking: false,
         busy: false,
         message: ASK_MESSAGES.denied,
         problems: null,
@@ -160,16 +167,31 @@ function apply(
       return
     }
     const keepView = aboutThisOwner(res.view ?? null)
+    const shown = entries.get(key)?.view ?? null
+    if (!keepView && shown?.state === 'ready' && res.code === 'unavailable') {
+      // Transient: keep the SAME request's view as a non-playable "checking" view,
+      // so polling continues and the exact Ready can come back. No link meanwhile.
+      put(key, {
+        loaded: true,
+        busy: false,
+        message: null,
+        problems: null,
+        checking: true,
+        view: { ...shown, previewUrl: null, canSend: false },
+      })
+      return
+    }
     put(key, {
       loaded: true,
       busy: false,
+      checking: false,
       // A "not found" for an idea that exists only on this tablet is no error.
       message: res.code === 'not-found' ? null : res.message,
       problems: res.problems ?? null,
       ...(keepView
         ? { view: keepView }
-        : // An accepted answer that cannot confirm Ready must not leave it advertised.
-          entries.get(key)?.view?.state === 'ready'
+        : // An answer that cannot confirm Ready must not leave it advertised.
+          shown?.state === 'ready'
           ? { view: null }
           : {}),
     })
@@ -184,7 +206,7 @@ function apply(
     busy: false,
     message: null,
     problems: null,
-    ...(dropped ? {} : { view }),
+    ...(dropped ? {} : { view, checking: false }),
   })
 }
 
@@ -316,7 +338,7 @@ export function startNewAsk(owner: AskOwner): void {
   const key = askOwnerKey(owner)
   ensure(owner)
   calls.delete(key)
-  put(key, { view: null, message: null, problems: null, busy: false })
+  put(key, { view: null, checking: false, message: null, problems: null, busy: false })
 }
 
 /** Enrol this browser with a staff code. */
@@ -394,7 +416,7 @@ export function useBlockMuncherAsk(owner: AskOwner | null): { entry: AskEntry; a
   // and takes it away if that closes or moves, so a visible Ready is asked about
   // again now and then (slowly; the server answers a fresh one without GitHub).
   const viewState = entry.enrolled ? (entry.view?.state ?? null) : null
-  const pollEvery = viewState === null ? null : viewState === 'ready' ? READY_POLL_MS : POLLING.has(viewState) ? POLL_MS : null
+  const pollEvery = viewState === null ? null : viewState === 'ready' ? (entry.checking ? POLL_MS : READY_POLL_MS) : POLLING.has(viewState) ? POLL_MS : null
   useEffect(() => {
     if (!scoped || pollEvery === null) return
     const timer = setInterval(() => {

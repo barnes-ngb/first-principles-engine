@@ -648,6 +648,27 @@ describe('the words: derived from the stored or server draft until the child edi
     expect(screen.getByLabelText(ASK_PROMPT_HOW)).toHaveValue('stored how')
   })
 
+  it('keeps an erased last draft (and its id) across a remount, and mints no id for untouched UI', async () => {
+    enrol()
+    const user = userEvent.setup()
+    transport(() => none)
+    const owner = { familyId: FAMILY, childId: 'c1' }
+    const first = render(card())
+    await user.click(await screen.findByRole('button', { name: 'Ask for a change' }))
+    expect(readPending(owner)).toBeNull() // opening blank UI mints nothing
+    const want = screen.getByLabelText(ASK_PROMPT_WANT)
+    await user.type(want, 'x')
+    const id = readPending(owner)?.requestId
+    expect(id).toMatch(/^[0-9a-f]{32}$/)
+    await user.clear(want)
+    expect(readPending(owner)).toMatchObject({ requestId: id, want: '', how: '' })
+    first.unmount()
+    render(card())
+    await user.click(await screen.findByRole('button', { name: 'Ask for a change' }))
+    expect(screen.getByLabelText(ASK_PROMPT_WANT)).toHaveValue('')
+    expect(readPending(owner)?.requestId).toBe(id)
+  })
+
   it('resets on an owner switch, and brings each owner back to their own stored words', async () => {
     enrol('c1', GRANT_1)
     enrol('c2', GRANT_2)

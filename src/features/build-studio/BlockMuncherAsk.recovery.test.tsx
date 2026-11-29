@@ -131,6 +131,50 @@ describe('A → B → A remount', () => {
   })
 })
 
+describe('a shown Ready during a transient outage', () => {
+  it('drops the link, keeps checking, and the poll recovers the exact link without a remount', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      enrol('c1')
+      const id = '5'.repeat(32)
+      localStorage.setItem(
+        `fpe.bmAsk.pending.v1:${FAMILY}:c1`,
+        JSON.stringify({ requestId: id, want: 'a', how: 'b', publicWant: 'a', publicHow: 'b' }),
+      )
+      const url = 'https://example.test/preview'
+      const actions: unknown[] = []
+      let offline = false
+      setAskTransportForTests(async (d) => {
+        actions.push(d.action)
+        return offline
+          ? ({ ok: false, code: 'unavailable', message: 'offline' } as AskResponse)
+          : ({ ok: true, view: view({ requestId: id, state: 'ready', previewUrl: url }) } as AskResponse)
+      })
+      const { result } = renderHook(() => useBlockMuncherAsk(A))
+      await waitFor(() => expect(result.current.entry.view?.previewUrl).toBe(url))
+
+      offline = true
+      await act(async () => {
+        await result.current.actions.refresh()
+      })
+      expect(result.current.entry.checking).toBe(true)
+      expect(result.current.entry.view?.requestId).toBe(id)
+      expect(result.current.entry.view?.previewUrl).toBeNull()
+      expect(readPending(A)?.requestId).toBe(id)
+
+      offline = false
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000)
+      })
+      await waitFor(() => expect(result.current.entry.view?.previewUrl).toBe(url))
+      expect(result.current.entry.checking).toBe(false)
+      expect(actions.every((a) => a === 'status')).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('an accepted refresh that cannot confirm Ready', () => {
   it('clears the ready view but keeps enrolment and the pending idea', async () => {
     enrol('c1')
@@ -142,7 +186,7 @@ describe('an accepted refresh that cannot confirm Ready', () => {
     let offline = false
     setAskTransportForTests(async () =>
       offline
-        ? ({ ok: false, code: 'unavailable', message: 'offline' } as AskResponse)
+        ? ({ ok: false, code: 'not-found', message: 'gone' } as AskResponse)
         : ({ ok: true, view: view({ requestId: id, state: 'ready' }) } as AskResponse),
     )
     const { result } = renderHook(() => useBlockMuncherAsk(A))
