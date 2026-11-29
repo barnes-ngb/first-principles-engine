@@ -124,6 +124,7 @@ import { useBeforeWorkPageCheck } from './useBeforeWorkPageCheck'
 import WeekFocusCard from './WeekFocusCard'
 import WeekRibbon from './WeekRibbon'
 import { ribbonWeekStart } from './weekRibbon.logic'
+import BlockMuncherReadyCard from '../build-studio/BlockMuncherReadyCard'
 import WorkshopGameCards from './WorkshopGameCards'
 
 /** Stable empty list, so gating on it does not churn every consumer's deps. */
@@ -1384,17 +1385,29 @@ export default function TodayPage() {
   if (isKidProfile && dayLog && activeChild) {
     const weekRange = getWeekRange(parseDateYmd(today) ?? new Date(), 1)
     return (
-      <KidTodayView
-        dayLog={dayLog}
-        child={activeChild}
-        persistDayLogImmediate={persistDayLogImmediate}
-        familyId={familyId}
-        today={today}
-        weekStart={weekRange.start}
-        isMvd={planType === PlanType.Mvd}
-        weekFocus={weekFocus}
-        readAloudBookId={readAloudBookId}
-      />
+      <>
+        {/* A finished Block Muncher change (LOCAL-VISION-007 slice 5): this kid's
+            own verified preview, from the same scoped source as the Ask card.
+            Renders nothing unless the build switch is on and one is ready. */}
+        {familyId && activeChild.id && (
+          <BlockMuncherReadyCard
+            key={`${familyId}\u0000${activeChild.id}`}
+            familyId={familyId}
+            childId={activeChild.id}
+          />
+        )}
+        <KidTodayView
+          dayLog={dayLog}
+          child={activeChild}
+          persistDayLogImmediate={persistDayLogImmediate}
+          familyId={familyId}
+          today={today}
+          weekStart={weekRange.start}
+          isMvd={planType === PlanType.Mvd}
+          weekFocus={weekFocus}
+          readAloudBookId={readAloudBookId}
+        />
+      </>
     )
   }
 
