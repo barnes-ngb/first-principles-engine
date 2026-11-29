@@ -453,7 +453,8 @@ describe('stale identity: another child, another idea, another link', () => {
       view: view({ childId: 'someone-else', state: 'ready', line: ASK_STATE_LINES.ready, previewUrl: PREVIEW_60 }),
     }))
     render(card('c1'))
-    expect(await screen.findByRole('button', { name: 'Ask for a change' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Check again' })).toBeInTheDocument()
+    expect(screen.queryByLabelText(ASK_PROMPT_WANT)).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Play my change' })).not.toBeInTheDocument()
 
     // And at the transport boundary: a foreign link is stripped before anything sees it.
