@@ -608,24 +608,54 @@ describe('the words: derived from the stored or server draft until the child edi
     expect(container.textContent ?? '').not.toMatch(/on[- ]device|stays on this tablet/i)
   })
 
-  it('keeps what the child typed when the server copy resolves late, and fills only the rest', async () => {
+  it('keeps established local draft words and id when a matching saved server copy resolves late', async () => {
     enrol()
     const user = userEvent.setup()
+    const id = '7'.repeat(32)
+    localStorage.setItem(
+      pendingKey('c1'),
+      JSON.stringify({ requestId: id, want: '', how: 'local how', publicWant: '', publicHow: '' }),
+    )
     let release: (r: AskResponse) => void = () => undefined
-    transport(() => new Promise<AskResponse>((resolve) => (release = resolve)))
+    const t = transport(() => new Promise<AskResponse>((resolve) => (release = resolve)))
     render(card())
-    await user.click(await screen.findByRole('button', { name: 'Ask for a change' }))
-    await user.type(screen.getByLabelText(ASK_PROMPT_WANT), 'my typed words')
-    const typedId = readPending({ familyId: FAMILY, childId: 'c1' })?.requestId
+    // The local draft already binds the id, so the form is open while status is pending.
+    const openForm = screen.queryByRole('button', { name: 'Ask for a change' })
+    if (openForm) await user.click(openForm)
+    await user.type(await screen.findByLabelText(ASK_PROMPT_WANT), 'my typed words')
+    expect(t.of('status')).toHaveLength(1)
     await act(async () => {
-      release({ ok: true, view: savedView() })
+      release({ ok: true, view: savedView({ requestId: id }) })
     })
+    // Established local draft takes precedence over the server's different words.
     expect(screen.getByLabelText(ASK_PROMPT_WANT)).toHaveValue('my typed words')
-    expect(screen.getByLabelText(ASK_PROMPT_HOW)).toHaveValue('server how')
-    // The late answer never overwrote what this tablet kept, nor its idea id.
+    expect(screen.getByLabelText(ASK_PROMPT_HOW)).toHaveValue('local how')
     const kept = readPending({ familyId: FAMILY, childId: 'c1' })
     expect(kept?.want).toBe('my typed words')
-    expect(kept?.requestId).toBe(typedId)
+    expect(kept?.how).toBe('local how')
+    expect(kept?.requestId).toBe(id)
+  })
+
+  it('never opens an empty form or stores data for a wrong-child answer to a cold lookup', async () => {
+    enrol()
+    const user = userEvent.setup()
+    let n = 0
+    const t = transport(() => {
+      n += 1
+      return n === 1 ? { ok: true, view: savedView({ childId: 'c2', requestId: '9'.repeat(32) }) } : none
+    })
+    render(card())
+    const retry = await screen.findByRole('button', { name: 'Check again' })
+    expect(screen.queryByLabelText(ASK_PROMPT_WANT)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ask for a change' })).not.toBeInTheDocument()
+    expect(readPending({ familyId: FAMILY, childId: 'c1' })).toBeNull()
+    expect(screen.queryByDisplayValue('server want')).not.toBeInTheDocument()
+    // An authoritative "nothing current" answer now opens the ordinary form.
+    await user.click(retry)
+    expect(await screen.findByRole('button', { name: 'Ask for a change' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+    expect(t.of('load')).toHaveLength(2)
+    expect(readPending({ familyId: FAMILY, childId: 'c1' })).toBeNull()
   })
 
   it('treats an explicit clear as an edit: it stays cleared, however the server copy refreshes', async () => {

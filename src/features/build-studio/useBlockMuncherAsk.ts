@@ -256,7 +256,10 @@ export async function refreshAsk(owner: AskOwner): Promise<void> {
   const expectedId = pending ? pending.requestId : (readPending(owner)?.requestId ?? null)
   apply(owner, id, res, expectedId)
   if (!pending && isCurrent(key, id)) {
-    const noAnswer = !res.ok && res.code !== 'denied' && res.code !== 'not-found'
+    // An ok answer carrying another child's view is not an authoritative "no current
+    // request": it was dropped above, so the lookup is unanswered and must be retried.
+    const wrongOwner = res.ok && res.view !== null && res.view.childId !== owner.childId
+    const noAnswer = wrongOwner || (!res.ok && res.code !== 'denied' && res.code !== 'not-found')
     put(key, { lookupFailed: noAnswer })
   }
 }
