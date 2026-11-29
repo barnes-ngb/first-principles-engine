@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { createPublicKey, createVerify, generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
