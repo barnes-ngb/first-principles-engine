@@ -202,6 +202,29 @@ function AskInner({ familyId, childId }: BlockMuncherAskCardProps) {
     )
   }
 
+  // ── Owner lookup with no local draft ────────────────────────────────────
+  // The owner's request is unknown until the first lookup answers, so no empty form
+  // (which could mint a new id) is offered. A local draft already binds a known id.
+  const hasLocalDraft =
+    kept !== null || readPending(owner) !== null || Object.keys(edits).length > 0
+  if (!view && !hasLocalDraft && (!entry.loaded || entry.lookupFailed)) {
+    if (!entry.loaded) {
+      return (
+        <Alert severity="info" aria-live="polite">
+          Looking for your change…
+        </Alert>
+      )
+    }
+    return (
+      <Stack spacing={1} aria-live="polite">
+        <Alert severity="warning">We could not check on your change just now.</Alert>
+        <Button variant="outlined" size="large" fullWidth onClick={() => void actions.refresh()} sx={buttonSx}>
+          Check again
+        </Button>
+      </Stack>
+    )
+  }
+
   // ── An idea already in hand: say what is actually true of it ────────────
   if (view && entry.checking) {
     // Hold the submitted state: no play link, no fresh-build claim, no edit form.

@@ -733,3 +733,72 @@ describe('a Ready link is not forever', () => {
     await waitFor(() => expect(screen.queryByRole('link')).not.toBeInTheDocument())
   })
 })
+
+describe('a cold owner lookup with no local draft', () => {
+  const SENT = { want: 'Add a door', how: 'I can walk through it' }
+
+  it('shows a lookup state, mints no id, and recovers the existing building idea under its own id', async () => {
+    enrol()
+    const first = deferred<AskResponse>()
+    const t = transport((d) =>
+      d.action === 'load'
+        ? first.promise
+        : { ok: true, view: view({ requestId: 'a'.repeat(32), state: 'building', line: ASK_STATE_LINES.building }) },
+    )
+    render(card())
+    await waitFor(() => expect(t.of('load')).toHaveLength(1))
+
+    // The child cannot open an empty form while the lookup is pending.
+    expect(screen.getByText(/Looking for your change/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ask for a change' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(ASK_PROMPT_WANT)).not.toBeInTheDocument()
+    expect(localStorage.getItem(pendingKey('c1'))).toBeNull()
+
+    await act(async () => {
+      first.resolve({
+        ok: true,
+        view: view({
+          requestId: 'a'.repeat(32),
+          state: 'building',
+          line: ASK_STATE_LINES.building,
+          originals: { want: SENT.want, how: SENT.how },
+          publicLines: SENT,
+        }),
+      })
+      await Promise.resolve()
+    })
+
+    expect(await screen.findByText(ASK_STATE_LINES.building)).toBeInTheDocument()
+    expect(readPending({ familyId: FAMILY, childId: 'c1' })?.requestId).toBe('a'.repeat(32))
+    expect(t.of('save')).toHaveLength(0)
+    expect(t.of('submit')).toHaveLength(0)
+    expect(t.of('retry')).toHaveLength(0)
+    expect(t.calls.every((c) => c.action === 'load' || c.action === 'status')).toBe(true)
+  })
+
+  it('offers Check again after a transport failure instead of an empty form', async () => {
+    enrol()
+    let n = 0
+    const t = transport(() => {
+      n += 1
+      return n === 1
+        ? { ok: false, code: 'unavailable', message: 'x' }
+        : { ok: true, view: view({ requestId: 'a'.repeat(32), state: 'building', line: ASK_STATE_LINES.building }) }
+    })
+    const user = userEvent.setup()
+    render(card())
+    await user.click(await screen.findByRole('button', { name: 'Check again' }))
+    expect(screen.queryByRole('button', { name: 'Ask for a change' })).not.toBeInTheDocument()
+    expect(await screen.findByText(ASK_STATE_LINES.building)).toBeInTheDocument()
+    expect(t.of('load')).toHaveLength(2)
+    expect(t.of('submit')).toHaveLength(0)
+  })
+})
+
+function deferred<T>() {
+  let resolve!: (v: T) => void
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}

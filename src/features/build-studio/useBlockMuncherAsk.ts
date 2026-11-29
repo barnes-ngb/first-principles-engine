@@ -59,9 +59,15 @@ export interface AskEntry {
    * view stays, without its play link, until a status answer settles it.
    */
   checking: boolean
+  /**
+   * The first owner lookup (no local draft) got no authoritative answer. The card
+   * offers "Check again" instead of an empty form while the owner's request is unknown.
+   */
+  lookupFailed: boolean
 }
 
 const EMPTY: AskEntry = {
+  lookupFailed: false,
   checking: false,
   enrolled: false,
   loaded: false,
@@ -222,6 +228,8 @@ export async function refreshAsk(owner: AskOwner): Promise<void> {
   }
   ensure(owner)
   const pending = readPending(owner)
+  // A "check again" after a failed first lookup is an ordinary lookup, shown as pending.
+  if (!pending && entries.get(key)?.lookupFailed) put(key, { loaded: false, lookupFailed: false })
   const id = nextCall(key)
   const res = await askServer({
     ...(pending ? { action: 'status', requestId: pending.requestId } : { action: 'load' }),
@@ -243,7 +251,14 @@ export async function refreshAsk(owner: AskOwner): Promise<void> {
       publicHow: res.view.publicLines?.how ?? '',
     })
   }
-  apply(owner, id, res, pending ? pending.requestId : null)
+  // A formerly empty load is bound to the CURRENT owner-scoped draft id, so a local
+  // edit made while it was in flight can never make the other id's view its status.
+  const expectedId = pending ? pending.requestId : (readPending(owner)?.requestId ?? null)
+  apply(owner, id, res, expectedId)
+  if (!pending && isCurrent(key, id)) {
+    const noAnswer = !res.ok && res.code !== 'denied' && res.code !== 'not-found'
+    put(key, { lookupFailed: noAnswer })
+  }
 }
 
 /** The pending idea, creating its id the first time words are kept. */
@@ -349,7 +364,8 @@ export async function enrollAsk(owner: AskOwner, code: string): Promise<void> {
   put(key, { busy: true, message: null })
   const res = await redeemEnrollment(owner, code)
   if (res.ok && readEnrollment(owner)) {
-    put(key, { enrolled: true, busy: false, message: null })
+    // Lookup pending BEFORE the enrolled view is exposed.
+    put(key, { enrolled: true, loaded: false, lookupFailed: false, view: null, busy: false, message: null })
     await refreshAsk(owner)
     return
   }
