@@ -1,8 +1,10 @@
 # Block Muncher — "Ask for a change" (LOCAL-VISION-005 C / LOCAL-VISION-007 slice 5)
 
-**Status: local candidate. Not deployed. Off by default.** Game PR #20 stays unmerged.
-Nothing here was run against GitHub, Firebase, a model or any real data — every test uses
-synthetic fixtures and an injected transport.
+**Status: verified in synthetic staging. Ask is off by default.**
+The staged Ask card filed one synthetic issue through the scoped GitHub App. The game workflow built the
+exact 80-second preview. Independent browser verification confirmed playback, reload, and the matching
+Today link. Lincoln tablet enrollment and deployment are separate from this app source change.
+[Staging issue and preview](https://github.com/barnes-ngb/block-muncher/issues/21).
 
 This note is the operator's reference and the record of exactly what this slice does and
 does not do.
@@ -43,6 +45,8 @@ configured — the game's public contract is fixed in code (see below):
 | `BLOCK_MUNCHER_BOT_ID` | its exact numeric GitHub user id (never the game workflow's `41898282`) |
 | `BLOCK_MUNCHER_APP_ID` | the GitHub App's numeric id |
 | `BLOCK_MUNCHER_INSTALLATION_ID` | the App's installation id on `barnes-ngb/block-muncher` |
+
+The first Functions deployment that includes this callable needs a Secret Manager value bound for its declared secret. App source merge and local staging do not provision a production secret or enroll a tablet.
 
 The secret is `BLOCK_MUNCHER_APP_PRIVATE_KEY` — the App's private key (PEM; newlines may be
 stored as `\n`). It is **server-only**, a separate Cloud Function secret, never
