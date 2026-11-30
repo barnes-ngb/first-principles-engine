@@ -118,7 +118,7 @@ const CONTACT_PATTERNS: readonly RegExp[] = [
 const PERSONAL_PATTERNS: readonly RegExp[] = [
   /\bmy (real |first |last |full )?name\b/i,
   /\bi am \d/i,
-  /\bi'?m \d/i,
+  /\bi['’]?m \d/i,
   /\b\d{1,2} ?(years? old|yrs? old|yo)\b/i,
   /\bi (live|go to|am in|am from)\b/i,
   /\bwe live\b/i,

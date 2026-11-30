@@ -20,6 +20,7 @@ describe("public lines: an allow-list, never an echo", () => {
     for (const ok of [
       "Make the blocks fall faster.",
       "I want a purple block, please!",
+      "It’s fun to have 8 purple blocks.",
       "It's fun: more levels (three more).",
       "Can the snake be slower?",
     ]) {
@@ -47,6 +48,7 @@ describe("public lines: an allow-list, never an echo", () => {
       "my name is Sam",
       "I am 7 years old",
       "I'm 8 and like it",
+      "I’m 8 and like it",
       "I live near the park",
       "my school is close",
       "my mom helps me",
