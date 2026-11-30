@@ -43,6 +43,7 @@ export const Phase = {
   Labeling: "labeling",
   /** Labelled. Waiting for a verified result. */
   Building: "building",
+  RetryingBuild: "retrying-build",
   /** The idea is public but the label was definitely not applied. */
   BuildHeld: "build-held",
   /** The idea is public but no verified result will come. */
@@ -59,6 +60,7 @@ export const ACTIVE_PHASES: ReadonlySet<Phase> = new Set([
   Phase.IssueBound,
   Phase.Labeling,
   Phase.Building,
+  Phase.RetryingBuild,
   Phase.BuildHeld,
 ]);
 /** Phases an owner may walk away from by starting another idea. */
@@ -105,6 +107,10 @@ export interface RequestRecord {
   confirmed: Confirmed | null;
   holdReason: string | null;
   failureReason: string | null;
+  stoppedRunId: number | null;
+  retryOfRunId: number | null;
+  retryStartedAtMs: number | null;
+  retryCommentId: number | null;
   createAttempts: number;
   createStartedAtMs: number | null;
   createAmbiguousAtMs: number | null;
@@ -148,6 +154,9 @@ const isStr = (v: unknown): v is string => typeof v === "string" && v.length > 0
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const numOrNull = (v: unknown): number | null => (isNum(v) ? v : null);
 const strOrNull = (v: unknown): string | null => (typeof v === "string" ? v : null);
+
+const positiveId = (value: unknown): number | null =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
 
 function parseLines(v: unknown): Lines | null {
   return isRecord(v) && typeof v.want === "string" && typeof v.how === "string"
@@ -224,6 +233,10 @@ export function parseRequestRecord(data: unknown, expected: Identity): RequestRe
     confirmed,
     holdReason: strOrNull(data.holdReason),
     failureReason: strOrNull(data.failureReason),
+    stoppedRunId: positiveId(data.stoppedRunId),
+    retryOfRunId: positiveId(data.retryOfRunId),
+    retryStartedAtMs: numOrNull(data.retryStartedAtMs),
+    retryCommentId: positiveId(data.retryCommentId),
     createAttempts: isNum(data.createAttempts) ? data.createAttempts : 0,
     createStartedAtMs: numOrNull(data.createStartedAtMs),
     createAmbiguousAtMs: numOrNull(data.createAmbiguousAtMs),
@@ -290,6 +303,10 @@ export function freshRequest(identity: Identity, now: number): RequestRecord {
     confirmed: null,
     holdReason: null,
     failureReason: null,
+    stoppedRunId: null,
+    retryOfRunId: null,
+    retryStartedAtMs: null,
+    retryCommentId: null,
     createAttempts: 0,
     createStartedAtMs: null,
     createAmbiguousAtMs: null,

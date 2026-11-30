@@ -213,6 +213,11 @@ export const ASK_STATE_LINES = {
   moved: "That preview changed or closed, so its link was taken away. Nothing will rebuild by itself.",
   "sent-held": "Your idea is on GitHub, but the build has not started. Nothing is queued for you.",
   "sent-failed": "Your idea is on GitHub, but the build did not finish. It will not start by itself.",
+  "build-stopped": "The build stopped. Your idea is saved on GitHub.",
+  "retrying-build": "Checking your retry. Your idea is saved.",
+  "retry-held": "The builder is busy. Try the same idea again later.",
+  "retry-unavailable": "Your idea is saved. We could not start the retry right now.",
+  "retry-changed": "A grown-up needs to check this idea on GitHub before it can build again.",
 } as const;
 export type AskStateLine = keyof typeof ASK_STATE_LINES;
 

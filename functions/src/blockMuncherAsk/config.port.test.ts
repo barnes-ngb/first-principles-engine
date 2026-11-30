@@ -388,7 +388,14 @@ describe("the GitHub transport: fixed hosts, no redirects, classified failures",
 
   it("will not trust a run count it could not read in full", async () => {
     const run = (i: number) => ({ created_at: `2026-11-2${i}T00:00:00Z`, status: "completed" });
-    const full = await portWith(() => ({ status: 200, json: { total_count: 2, workflow_runs: [run(1), run(2)] } })).port.listWorkflowRuns("x");
+    const { port, seen } = portWith((url) => ({
+      status: 200,
+      json: { total_count: 1, workflow_runs: [run(url.includes("event=issue_comment") ? 2 : 1)] },
+    }));
+    const full = await port.listWorkflowRuns("x");
+    expect(new URL(seen[0].url).searchParams.get("event")).toBe("issues");
+    expect(new URL(seen[1].url).searchParams.get("event")).toBe("issue_comment");
+    expect(new URL(seen[1].url).searchParams.get("actor")).toBe(TEST_CONFIG.botLogin);
     expect(full.complete).toBe(true);
     expect(full.runs).toHaveLength(2);
     const more = await portWith(() => ({ status: 200, json: { total_count: 9, workflow_runs: [run(1)] } })).port.listWorkflowRuns("x");
@@ -421,7 +428,7 @@ describe("the GitHub transport: fixed hosts, no redirects, classified failures",
       await port.listWorkflowRuns("2026-11-13T00:00:00.000Z");
       await port.fetchRaw(rawUrl, RAW_MAX_BYTES);
       const publicCalls = seen.splice(0);
-      expect(publicCalls).toHaveLength(3);
+      expect(publicCalls).toHaveLength(4);
       for (const call of publicCalls) {
         expect(Object.keys(headersOf(call.init)).map((k) => k.toLowerCase())).not.toContain("authorization");
         expect(JSON.stringify(call)).not.toContain(TOKEN);
@@ -431,7 +438,7 @@ describe("the GitHub transport: fixed hosts, no redirects, classified failures",
       expect(publicCalls[1].url).toContain(
         "https://api.github.com/repos/barnes-ngb/block-muncher/actions/workflows/block-muncher-claude-pilot.yml/runs?",
       );
-      expect(publicCalls[2].url).toBe(rawUrl);
+      expect(publicCalls[3].url).toBe(rawUrl);
 
       await port.getIssue(5);
       await port.listIssueComments(5);

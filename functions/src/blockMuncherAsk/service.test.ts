@@ -1178,3 +1178,177 @@ describe("closed by default", () => {
     expect(JSON.stringify(res)).not.toMatch(/SECRET|5551234567/);
   });
 });
+
+describe("one same-issue build retry", () => {
+  const failedRun = 20801;
+  const failure = "The automatic proposal broke a repository rule and was discarded. Nothing was changed.";
+  const statusBot = { id: 41898282, login: "github-actions[bot]", type: "Bot" };
+  const refresh = (w: World, e: Enrolment, action = "status") => call(w, e, action, { requestId: rid(1) });
+
+  async function failedSetup() {
+    const w = makeWorld();
+    const e = await enroll(w);
+    const v = okView(await submit(w, e, 1));
+    expect(v.state).toBe("building");
+    const issue = [...w.gh.issues.values()][0];
+    expect(issue).toBeDefined();
+    const createdAt = new Date(w.deps.now()).toISOString();
+    const stop = {
+      id: failedRun,
+      body: failure + " Run: https://github.com/barnes-ngb/block-muncher/actions/runs/" + failedRun,
+      createdAt, updatedAt: createdAt, user: statusBot,
+    };
+    const run = {
+      id: failedRun, title: issue.title, createdAt, event: "issues",
+      path: ".github/workflows/block-muncher-claude-pilot.yml", branch: "master",
+      status: "completed", conclusion: "failure", attempt: 1, actor: issue.user,
+    };
+    w.gh.comments.set(issue.number, [stop]);
+    w.gh.exactRuns.set(failedRun, run);
+    w.advance(POLL_MIN_MS);
+    return { w, e, v, issue, stop, run };
+  }
+
+  it("reports a verified failure on the saved idea independently of the retry flag", async () => {
+    const { w, e, v } = await failedSetup();
+    const stopped = okView(await refresh(w, e));
+    expect(stopped).toMatchObject({
+      state: "sent-failed", line: "The build stopped. Your idea is saved on GitHub.",
+      canSend: false, publicLines: v.publicLines,
+      issueUrl: v.issueUrl, previewUrl: null,
+    });
+    await refresh(w, e, "retry");
+    expect(w.gh.calls.retryComment).toBeUndefined();
+    w.deps.config = { ...TEST_CONFIG, retryEnabled: true };
+    expect(okView(await refresh(w, e)).canSend).toBe(true);
+  });
+
+  it.each(["forged-comment", "edited-comment", "wrong-run", "wrong-actor", "wrong-workflow", "still-running"])(
+    "ignores a %s",
+    async (kind) => {
+      const { w, e, issue, stop, run } = await failedSetup();
+      if (kind === "forged-comment") w.gh.comments.set(issue.number, [{ ...stop, user: issue.user }]);
+      if (kind === "edited-comment") w.gh.comments.set(issue.number, [{ ...stop, updatedAt: new Date(w.deps.now()).toISOString() }]);
+      if (kind === "wrong-run") w.gh.exactRuns.set(failedRun, { ...run, title: "Kid request aabbccdd" });
+      if (kind === "wrong-actor") w.gh.exactRuns.set(failedRun, { ...run, actor: statusBot });
+      if (kind === "wrong-workflow") w.gh.exactRuns.set(failedRun, { ...run, path: ".github/workflows/other.yml" });
+      if (kind === "still-running") w.gh.exactRuns.set(failedRun, { ...run, status: "in_progress", conclusion: null });
+      w.deps.config = { ...TEST_CONFIG, retryEnabled: true };
+      expect(okView(await refresh(w, e, "retry"))).toMatchObject({ state: "building", canSend: false });
+      expect(w.gh.calls.retryComment).toBeUndefined();
+    },
+  );
+
+  it("deduplicates concurrent sends, preserves the saved lines and verifies the result for that issue", async () => {
+    const { w, e, issue, v } = await failedSetup();
+    w.deps.config = { ...TEST_CONFIG, retryEnabled: true };
+    expect(okView(await refresh(w, e)).canSend).toBe(true);
+    await Promise.all([refresh(w, e, "retry"), refresh(w, e, "retry")]);
+    const waiting = okView(await refresh(w, e));
+    expect(waiting).toMatchObject({ state: "building", issueUrl: v.issueUrl, publicLines: v.publicLines });
+    expect(w.gh.comments.get(issue.number)?.[1].body).toBe("Block Muncher retry v1 " + failedRun + " " + sha256Hex(issue.body ?? ""));
+    expect(w.gh.calls).toMatchObject({ createIssue: 1, addLabel: 1, retryComment: 1 });
+    const expected = finishBuild(w, issue.number, 93, 7);
+    w.advance(POLL_MIN_MS);
+    expect(okView(await refresh(w, e))).toMatchObject({ state: "ready", issueUrl: v.issueUrl, previewUrl: expected });
+  });
+
+  it("does not let a delayed first-attempt poll overwrite the new BUILDING state", async () => {
+    const { w, e, stop } = await failedSetup();
+    w.deps.config = { ...TEST_CONFIG, retryEnabled: true };
+    const read = w.gh.listIssueComments.bind(w.gh);
+    let unblock!: () => void;
+    let entered!: () => void;
+    const enteredRead = new Promise<void>((resolve) => { entered = resolve; });
+    const blockedRead = new Promise<void>((resolve) => { unblock = resolve; });
+    w.gh.listIssueComments = async () => {
+      w.gh.listIssueComments = read;
+      entered();
+      await blockedRead;
+      return [stop];
+    };
+    const late = refresh(w, e);
+    await enteredRead;
+    w.advance(POLL_MIN_MS);
+    expect(okView(await refresh(w, e)).state).toBe("sent-failed");
+    expect(okView(await refresh(w, e, "retry")).state).toBe("building");
+    unblock();
+    expect(okView(await late).state).toBe("building");
+    expect(okView(await refresh(w, e)).state).toBe("building");
+    expect(w.gh.calls.retryComment).toBe(1);
+  });
+
+  it("finds an accepted comment after the response is lost and never posts it again", async () => {
+    const { w, e } = await failedSetup();
+    w.deps.config = { ...TEST_CONFIG, retryEnabled: true };
+    await refresh(w, e);
+    w.gh.retryFailure = "lost-after";
+    expect(okView(await refresh(w, e, "retry"))).toMatchObject({ state: "building", canSend: false });
+    await refresh(w, e, "retry");
+    w.advance(LEASE_MS + POLL_MIN_MS);
+    expect(okView(await refresh(w, e))).toMatchObject({ state: "building", canSend: false });
+    expect(w.gh.calls).toMatchObject({ createIssue: 1, addLabel: 1, retryComment: 1 });
+  });
+
+  it("holds an uncertain send without looking like another verified stopped run", async () => {
+    const { w, e } = await failedSetup();
+    w.deps.config = { ...TEST_CONFIG, retryEnabled: true };
+    await refresh(w, e);
+    w.gh.retryFailure = "lost-before";
+    await refresh(w, e, "retry");
+    w.advance(LEASE_MS + POLL_MIN_MS);
+    expect(okView(await refresh(w, e, "retry"))).toMatchObject({ state: "building", canSend: false });
+    expect(w.gh.calls.retryComment).toBe(1);
+  });
+
+  it.each(["changed", "closed", "proposal", "other-child", "capacity"])(
+    "does not post another comment when blocked by %s",
+    async (kind) => {
+      const { w, e, issue } = await failedSetup();
+      w.deps.config = { ...TEST_CONFIG, retryEnabled: true };
+      await refresh(w, e);
+      if (kind === "changed") issue.body += "\nDifferent instructions.";
+      if (kind === "closed") issue.state = "closed";
+      if (kind === "proposal") w.gh.proposalExists = true;
+      if (kind === "capacity") w.gh.runsComplete = false;
+      const sender = kind === "other-child" ? await enroll(w, { childId: "child-b" }) : e;
+      const result = await refresh(w, sender, "retry");
+      if (kind === "other-child") expect(result).toMatchObject({ ok: false, code: "not-found" });
+      else expect(okView(result).state).toBe("sent-failed");
+      expect(w.gh.calls.retryComment).toBeUndefined();
+    },
+  );
+
+  it("does not use the original failure to classify a timed-out retry", async () => {
+    const { w, e } = await failedSetup();
+    w.deps.config = { ...TEST_CONFIG, retryEnabled: true };
+    await refresh(w, e);
+    expect(okView(await refresh(w, e, "retry")).state).toBe("building");
+    w.advance(4 * 3_600_000);
+    const timedOut = okView(await refresh(w, e));
+    expect(timedOut).toMatchObject({ state: "sent-failed", canSend: false });
+    expect(timedOut.line).toMatch(/did not finish/);
+    expect(okView(await refresh(w, e)).line).toBe(timedOut.line);
+  });
+
+  it("distinguishes a second stopped run and never grants a second retry", async () => {
+    const { w, e, issue, run, stop } = await failedSetup();
+    w.deps.config = { ...TEST_CONFIG, retryEnabled: true };
+    await refresh(w, e);
+    w.gh.retryFailure = "definite";
+    expect(okView(await refresh(w, e, "retry"))).toMatchObject({ state: "sent-failed", canSend: true });
+    await refresh(w, e, "retry");
+    const comment = w.gh.comments.get(issue.number)?.[1];
+    if (!comment) throw new Error("expected a saved retry comment");
+    const id = failedRun + 1;
+    w.gh.exactRuns.set(id, { ...run, id, title: issue.title + " retry " + comment.id,
+      event: "issue_comment", createdAt: comment.createdAt });
+    w.gh.comments.set(issue.number, [stop, comment, { ...stop, id, body: stop.body.replace(String(failedRun), String(id)),
+      createdAt: comment.createdAt, updatedAt: comment.createdAt }]);
+    w.advance(POLL_MIN_MS);
+    expect(okView(await refresh(w, e))).toMatchObject({ state: "sent-failed", canSend: false });
+    await refresh(w, e, "retry");
+    expect(w.gh.calls).toMatchObject({ createIssue: 1, addLabel: 1, retryComment: 2 });
+    expect(w.gh.comments.get(issue.number)).toHaveLength(3);
+  });
+});

@@ -96,6 +96,8 @@ function retryLabel(view: AskView): string {
       return 'Try again'
     case 'sending':
       return 'Check again'
+    case 'sent-failed':
+      return 'Try the same idea again'
     case 'sent-held':
       return 'Try starting the build'
     default:
