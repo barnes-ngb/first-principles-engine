@@ -48,6 +48,14 @@
  * because an acknowledgement can land between the two taps and leave nothing to
  * deal with (Chrome reproduced exactly that, silently importing the starter).
  *
+ * ── Ask for a change (LOCAL-VISION-007 slice 5) ──────────────────────────
+ *
+ * Beneath Block Muncher's Play link sits `BlockMuncherAskCard`: build-switch gated
+ * (off in every ordinary deployment, where it draws nothing) and drawn for an
+ * enrolled tablet only. It does not change what Play is, what the chooser reads or
+ * what this screen writes — it speaks to its own callable, keyed by this family and
+ * this child, and nothing else here reads its state.
+ *
  * Nothing here is written and nothing is read from Firestore (the page's
  * existing subscription is passed in); the parent's view never reaches this
  * component; and once the editor is mounted every existing guard is the one
@@ -65,6 +73,7 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 
 import type { BuildStudioVersion } from '../../core/types/buildStudio'
+import BlockMuncherAskCard from './BlockMuncherAskCard'
 import BuildStudioEditor from './BuildStudioEditor'
 import {
   readPendingNote,
@@ -515,6 +524,12 @@ export default function BuildStudioChildEntry({
               >
                 Play
               </Button>
+              {/* "Ask for a change" — feature-gated, and drawn only for an enrolled
+                  tablet. Play above is untouched and never waits on it. With the
+                  build switch off this renders nothing and reads nothing. */}
+              {playOnly.id === 'block-muncher' && (
+                <BlockMuncherAskCard familyId={familyId} childId={childId} />
+              )}
             </Stack>
           </Paper>
         ))

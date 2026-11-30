@@ -22,3 +22,4 @@ export {
   sweepCompliancePacks,
 } from "./records/generateCompliancePack.js";
 export { submitCatalogOrder } from "./business/submitCatalogOrder.js";
+export { blockMuncherAsk } from "./blockMuncherAsk/callable.js";
