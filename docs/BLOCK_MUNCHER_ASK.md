@@ -223,6 +223,14 @@ label** → **one label call** → *record*. No GitHub call is ever inside a tra
 * Logs are fixed words (`[blockMuncherAsk] operation failed`); no exception name, message or
   lower-layer text is ever interpolated.
 
+## Stopped builds and retry
+
+The card reports a stopped build when an unedited fixed workflow status on the bound issue matches the completed failed run for that request. A lost reply or a timeout alone is insufficient. The existing exact preview verification still governs the Play button.
+
+For a supported prepublication failure, the enrolled browser can choose **Try the same idea again**. The backend rechecks the original approved text and available build capacity, then attempts one scoped App comment on the existing issue. A missing acknowledgment is checked by reading that issue. The game workflow verifies the original run, unchanged approved text and one retry command before allowing a call under the same weekly limit.
+
+`BLOCK_MUNCHER_RETRY_ENABLED=true` is a Functions-only rollout switch. Deploy the compatible Block Muncher workflow first. Leave retry off until the hosted synthetic failure, retry and matching preview pass. Stopped status works with the switch off. The normal Ask, grant, and tablet checks still apply.
+
 ## Ready: what is believed
 
 The game workflow writes **one** issue comment on success (verified at the game default-branch

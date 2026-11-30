@@ -86,6 +86,7 @@ export interface BlockMuncherConfig {
   botLogin: string;
   /** Its exact numeric user id. */
   botId: number;
+  retryEnabled?: boolean;
   /** The GitHub App's id. */
   appId: string;
   /** The App's installation id on the game repository. */
@@ -120,5 +121,7 @@ export function readBlockMuncherConfig(
   }
   if (!NUMERIC_ID.test(appId) || !NUMERIC_ID.test(installationId)) return null;
 
-  return { botLogin, botId, appId, installationId };
+  return { botLogin, botId, appId, installationId,
+    ...(env.BLOCK_MUNCHER_RETRY_ENABLED === "true" ? { retryEnabled: true } : {}),
+  };
 }

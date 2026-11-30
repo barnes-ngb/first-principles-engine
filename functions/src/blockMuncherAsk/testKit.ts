@@ -24,6 +24,7 @@ import {
   type GhIssue,
   type GhPull,
   type GhRun,
+  type GhWorkflowRun,
   type GitHubPort,
   type MarkerLookup,
   type RawResult,
@@ -158,11 +159,14 @@ export interface FakeGitHub extends GitHubPort {
   pulls: Map<number, GhPull>;
   raw: Map<string, Uint8Array>;
   runs: GhRun[];
+  exactRuns: Map<number, GhWorkflowRun>;
   runsComplete: boolean;
   runsFail: boolean;
   /** How the NEXT createIssue behaves (reset to "none" after use). */
   createFailure: WriteFailure;
   labelFailure: WriteFailure;
+  retryFailure: WriteFailure;
+  proposalExists: boolean;
   /** What a marker lookup answers: real search, or a forced answer. */
   lookup: "real" | "absent" | "unavailable";
   /** Make every read of an issue's events / comments fail. */
@@ -179,10 +183,13 @@ export function createFakeGitHub(config: BlockMuncherConfig = TEST_CONFIG, now: 
     pulls: new Map(),
     raw: new Map(),
     runs: [],
+    exactRuns: new Map(),
     runsComplete: true,
     runsFail: false,
     createFailure: "none",
     labelFailure: "none",
+    retryFailure: "none",
+    proposalExists: false,
     lookup: "real",
     eventsFail: false,
     rawOverride: null,
@@ -252,6 +259,24 @@ export function createFakeGitHub(config: BlockMuncherConfig = TEST_CONFIG, now: 
       if (mode === "lost-after") throw new GhAmbiguousError("answer lost");
     },
 
+    async postRetryComment(n, body) {
+      fake.calls.retryComment = (fake.calls.retryComment ?? 0) + 1;
+      const failure = fake.retryFailure;
+      fake.retryFailure = "none";
+      if (failure === "definite") throw new GhDefiniteError(422);
+      if (failure === "lost-before") throw new GhAmbiguousError("answer lost");
+      const time = new Date(now()).toISOString();
+      const comment = { id: 600 + fake.calls.retryComment, body, createdAt: time, updatedAt: time,
+        user: { login: config.botLogin, id: config.botId, type: "Bot" } };
+      fake.comments.set(n, [...(fake.comments.get(n) ?? []), comment]);
+      if (failure === "lost-after") throw new GhAmbiguousError("answer lost");
+      return comment;
+    },
+
+    async hasIssueProposal() {
+      return fake.proposalExists;
+    },
+
     async listIssueEvents(n) {
       fake.calls.events = (fake.calls.events ?? 0) + 1;
       return fake.eventsFail ? null : [...(fake.events.get(n) ?? [])];
@@ -277,6 +302,10 @@ export function createFakeGitHub(config: BlockMuncherConfig = TEST_CONFIG, now: 
         complete: fake.runsComplete,
         runs: fake.runs.filter((r) => Date.parse(r.createdAt) >= since),
       };
+    },
+
+    async getWorkflowRun(id) {
+      return fake.exactRuns.get(id) ?? null;
     },
 
     async fetchRaw(url) {

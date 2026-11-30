@@ -48,8 +48,8 @@ import {
   WEEKLY_ADMISSIONS,
   type BlockMuncherConfig,
 } from "./config.js";
-import { buildIssueContent, issueMatches, issueWebUrl, type IssueContent } from "./contract.js";
-import { GhDefiniteError, type GhIssue, type GitHubPort } from "./githubPort.js";
+import { buildIssueContent, buildRetryCommand, isRetryableBuildStop, issueMatches, issueWebUrl, type IssueContent } from "./contract.js";
+import { GhDefiniteError, type GhComment, type GhIssue, type GitHubPort } from "./githubPort.js";
 import {
   CODE_PATTERN,
   HEX64,
@@ -58,6 +58,7 @@ import {
   hashDevice,
   ownerIdFor,
   safeEqualHex,
+  sha256Hex,
 } from "./ids.js";
 import {
   ACTIVE_PHASES,
@@ -76,7 +77,7 @@ import {
   type OwnerRecord,
   type RequestRecord,
 } from "./records.js";
-import { recheckReady, verifyReady } from "./verifyReady.js";
+import { recheckReady, verifyReady, type BuildAttempt } from "./verifyReady.js";
 
 // ── The narrow slice of Firestore this uses ─────────────────────────────────
 // Structural, so the Admin SDK satisfies it and a test hands in a fake with real
@@ -265,6 +266,7 @@ const readyIsFresh = (rec: RequestRecord, now: number): boolean =>
 function stateOf(
   rec: RequestRecord,
   now: number,
+  retryEnabled: boolean,
 ): { state: AskUiState; line: AskStateLine; canSend: boolean } {
   switch (rec.phase) {
     case Phase.Draft:
@@ -287,14 +289,22 @@ function stateOf(
       return rec.labelAmbiguousAtMs !== null
         ? { state: "sending", line: "checking", canSend: true }
         : { state: "sending", line: "sending", canSend: false };
+    case Phase.RetryingBuild:
+      return { state: "building", line: "retrying-build", canSend: false };
     case Phase.Building:
       return { state: "building", line: "building", canSend: false };
     case Phase.BuildHeld:
       return { state: "sent-held", line: "sent-held", canSend: true };
     case Phase.NeedsBuild:
-      return rec.failureReason === MOVED_REASON
-        ? { state: "sent-failed", line: "moved", canSend: false }
-        : { state: "sent-failed", line: "sent-failed", canSend: false };
+      return {
+        state: "sent-failed",
+        line: rec.failureReason === MOVED_REASON ? "moved"
+          : rec.holdReason === "retry-capacity" ? "retry-held"
+          : rec.holdReason === "retry-unavailable" ? "retry-unavailable"
+          : rec.holdReason === "retry-changed" ? "retry-changed"
+          : rec.stoppedRunId !== null && rec.failureReason !== "retry-unconfirmed" ? "build-stopped" : "sent-failed",
+        canSend: retryEnabled && canRetryBuild(rec),
+      };
     case Phase.Ready:
       // A Ready answer is only as good as its last look at the pull request. Stale
       // (or a damaged record with no result) is never a link: it is "checking".
@@ -305,8 +315,8 @@ function stateOf(
   }
 }
 
-export function toView(rec: RequestRecord, now: number): AskView {
-  const { state, line, canSend } = stateOf(rec, now);
+export function toView(rec: RequestRecord, now: number, retryEnabled = false): AskView {
+  const { state, line, canSend } = stateOf(rec, now, retryEnabled);
   return {
     requestId: rec.requestId,
     childId: rec.childId,
@@ -677,33 +687,56 @@ async function reconcileLabel(deps: Deps, scope: Scope, rec: RequestRecord): Pro
 
 // ── Waiting for the result ──────────────────────────────────────────────────
 
+function buildAttempt(deps: Deps, rec: RequestRecord): BuildAttempt | undefined {
+  const startedAt = rec.retryOfRunId === null ? rec.labelStartedAtMs : rec.retryStartedAtMs;
+  if (!rec.confirmed || startedAt === null || !deps.config) return undefined;
+  return {
+    title: "Kid request " + rec.confirmed.marker.slice(-8),
+    // GitHub's event time has second precision.
+    since: Math.floor(startedAt / 1000) * 1000,
+    config: deps.config,
+    retryCommentId: rec.retryCommentId,
+    retryOfRunId: rec.retryOfRunId,
+  };
+}
+
 async function poll(deps: Deps, scope: Scope, rec: RequestRecord): Promise<RequestRecord> {
   if (!rec.issue) return rec;
   const now = deps.now();
   if (rec.lastPolledAtMs !== null && now - rec.lastPolledAtMs < POLL_MIN_MS) return rec;
   // The poll window is reserved INSIDE the transaction (see `windowIsFree`).
+  const sameAttempt = (current: RequestRecord): boolean => current.retryCommentId === rec.retryCommentId;
   const touched = await cas(deps, scope, rec.requestId, [Phase.Building], () => ({ lastPolledAtMs: now }), {
-    guard: (r) => windowIsFree(r, now),
+    guard: (r) => sameAttempt(r) && windowIsFree(r, now),
   });
   if (!touched.won || !touched.rec) return await latest(deps, scope, rec);
 
   const cfg = deps.config as BlockMuncherConfig;
   const gh = deps.gh as GitHubPort;
-  const verdict = await verifyReady(gh, rec.issue.number);
+  const verdict = await verifyReady(gh, rec.issue.number, buildAttempt(deps, touched.rec));
   if (verdict.kind === "ready") {
     const out = await cas(deps, scope, rec.requestId, [Phase.Building], () => ({
       phase: Phase.Ready,
       result: verdict.result,
       readyCheckedAtMs: deps.now(),
       failureReason: null,
-    }));
+    }), { guard: sameAttempt });
+    return out.rec ?? (await latest(deps, scope, rec));
+  }
+  if (verdict.kind === "stopped") {
+    const out = await cas(deps, scope, rec.requestId, [Phase.Building], () => ({
+      phase: Phase.NeedsBuild,
+      stoppedRunId: verdict.runId,
+      holdReason: null,
+      failureReason: verdict.code,
+    }), { guard: sameAttempt });
     return out.rec ?? (await latest(deps, scope, rec));
   }
   if (verdict.kind === "rejected") {
     const out = await cas(deps, scope, rec.requestId, [Phase.Building], () => ({
       phase: Phase.NeedsBuild,
       failureReason: `rejected:${verdict.reason}`,
-    }));
+    }), { guard: sameAttempt });
     return out.rec ?? (await latest(deps, scope, rec));
   }
   if (verdict.kind === "unavailable") return touched.rec;
@@ -722,7 +755,7 @@ async function poll(deps: Deps, scope: Scope, rec: RequestRecord): Promise<Reque
   const out = await cas(deps, scope, rec.requestId, [Phase.Building], () => ({
     phase: Phase.NeedsBuild,
     failureReason: reason,
-  }));
+  }), { guard: sameAttempt });
   return out.rec ?? (await latest(deps, scope, rec));
 }
 
@@ -761,6 +794,106 @@ async function recheck(deps: Deps, scope: Scope, rec: RequestRecord): Promise<Re
           readyCheckedAtMs: null,
           failureReason: MOVED_REASON,
         }));
+  return out.rec ?? (await latest(deps, scope, rec));
+}
+
+// ── One explicit retry on the already bound issue ───────────────────────────
+
+function canRetryBuild(rec: RequestRecord): boolean {
+  return rec.issue !== null && rec.confirmed !== null && rec.stoppedRunId !== null &&
+    rec.retryOfRunId === null && rec.holdReason !== "retry-changed" && isRetryableBuildStop(rec.failureReason);
+}
+
+function retryCommand(rec: RequestRecord, runId: number): string {
+  const content = contentOf(rec);
+  if (!content) throw new Error("retry without confirmed text");
+  return buildRetryCommand(runId, sha256Hex(content.body));
+}
+
+function matchingRetry(comment: GhComment, rec: RequestRecord, config: BlockMuncherConfig): boolean {
+  return rec.retryOfRunId !== null && rec.retryStartedAtMs !== null &&
+    comment.createdAt === comment.updatedAt &&
+    Date.parse(comment.createdAt) >= Math.floor(rec.retryStartedAtMs / 1000) * 1000 &&
+    Number.isSafeInteger(comment.id) && comment.id > 0 &&
+    isBot(comment.user, config) && comment.body === retryCommand(rec, rec.retryOfRunId);
+}
+
+async function markRetryBuilding(deps: Deps, scope: Scope, rec: RequestRecord, comment: GhComment): Promise<RequestRecord> {
+  const out = await cas(deps, scope, rec.requestId, [Phase.RetryingBuild], () => ({
+    phase: Phase.Building, stoppedRunId: null, retryCommentId: comment.id, labeledAtMs: deps.now(), lastPolledAtMs: null,
+    holdReason: null, failureReason: null,
+  }), { guard: (current) => current.retryStartedAtMs === rec.retryStartedAtMs });
+  return out.rec ?? (await latest(deps, scope, rec));
+}
+
+async function reconcileBuildRetry(deps: Deps, scope: Scope, rec: RequestRecord): Promise<RequestRecord> {
+  if (!rec.issue || rec.retryStartedAtMs === null || !deps.config || !deps.gh) return rec;
+  const now = deps.now();
+  if (now - rec.retryStartedAtMs < LEASE_MS) return rec;
+  const touched = await cas(deps, scope, rec.requestId, [Phase.RetryingBuild], () => ({ lastPolledAtMs: now }),
+    { guard: (current) => current.retryStartedAtMs === rec.retryStartedAtMs && windowIsFree(current, now) });
+  if (!touched.won || !touched.rec) return await latest(deps, scope, rec);
+  const comments = await deps.gh.listIssueComments(rec.issue.number);
+  const matches = comments?.filter((comment) => matchingRetry(comment, rec, deps.config as BlockMuncherConfig));
+  if (matches?.length === 1) return markRetryBuilding(deps, scope, rec, matches[0]);
+  if (now - rec.retryStartedAtMs <= BUILD_WAIT_MS) return touched.rec;
+  const out = await cas(deps, scope, rec.requestId, [Phase.RetryingBuild],
+    () => ({ phase: Phase.NeedsBuild, failureReason: "retry-unconfirmed" }),
+    { guard: (current) => current.retryStartedAtMs === rec.retryStartedAtMs });
+  return out.rec ?? (await latest(deps, scope, rec));
+}
+
+async function retryBuild(deps: Deps, scope: Scope, rec: RequestRecord): Promise<RequestRecord> {
+  if (!deps.config?.retryEnabled || !canRetryBuild(rec) || !rec.issue || rec.stoppedRunId === null || !deps.gh) return rec;
+  const { gh, config } = deps;
+  const content = contentOf(rec);
+  if (!content) return rec;
+  const sameFailure = (current: RequestRecord) => canRetryBuild(current) &&
+    current.stoppedRunId === rec.stoppedRunId && current.issue?.number === rec.issue?.number;
+  const hold = async (holdReason: string) => {
+    const out = await cas(deps, scope, rec.requestId, [Phase.NeedsBuild], () => ({ holdReason }),
+      { requireCurrent: true, guard: sameFailure });
+    return out.rec ?? (await latest(deps, scope, rec));
+  };
+  const room = await capacity(deps);
+  if (room !== "ok") return hold(room === "full" ? "retry-capacity" : "retry-unavailable");
+  try {
+    const issue = await gh.getIssue(rec.issue.number);
+    if (!issue || issue.state !== "open" || issue.id !== rec.issue.id || issue.isPullRequest ||
+        !isBot(issue.user, config) || !issue.labels.includes(KID_REQUEST_LABEL) ||
+        !issueMatches(issue, content) || await gh.hasIssueProposal(issue.number)) {
+      return hold("retry-changed");
+    }
+  } catch {
+    return hold("retry-unavailable");
+  }
+  const reserved = await cas(deps, scope, rec.requestId, [Phase.NeedsBuild], () => ({
+    phase: Phase.RetryingBuild, retryOfRunId: rec.stoppedRunId, retryStartedAtMs: deps.now(),
+    retryCommentId: null, lastPolledAtMs: null, holdReason: null,
+  }), { requireCurrent: true, guard: sameFailure });
+  if (!reserved.won || !reserved.rec) return await latest(deps, scope, rec);
+  try {
+    const comment = await gh.postRetryComment(rec.issue.number, retryCommand(rec, rec.stoppedRunId));
+    if (matchingRetry(comment, reserved.rec, config)) return markRetryBuilding(deps, scope, reserved.rec, comment);
+  } catch (error) {
+    if (error instanceof GhDefiniteError) {
+      const out = await cas(deps, scope, rec.requestId, [Phase.RetryingBuild], () => ({
+        phase: Phase.NeedsBuild, retryOfRunId: null, retryStartedAtMs: null, holdReason: "retry-unavailable",
+      }), { guard: (current) => current.retryStartedAtMs === reserved.rec?.retryStartedAtMs });
+      return out.rec ?? (await latest(deps, scope, rec));
+    }
+  }
+  // Lost acknowledgment: the comment may already exist. Only reconcile by reading.
+  return reserved.rec;
+}
+
+async function classifyTimedOutBuild(deps: Deps, scope: Scope, rec: RequestRecord): Promise<RequestRecord> {
+  if (rec.failureReason !== "timeout" || !rec.issue || !deps.gh) return rec;
+  const verdict = await verifyReady(deps.gh, rec.issue.number, buildAttempt(deps, rec));
+  if (verdict.kind !== "stopped") return rec;
+  const out = await cas(deps, scope, rec.requestId, [Phase.NeedsBuild], () => ({
+    stoppedRunId: verdict.runId, failureReason: verdict.code,
+  }), { guard: (current) => current.failureReason === "timeout" });
   return out.rec ?? (await latest(deps, scope, rec));
 }
 
@@ -835,8 +968,14 @@ async function drive(
       if (state === "unknown") return rec;
       return startLabel(deps, scope, rec);
     }
+    case Phase.RetryingBuild:
+      return reconcileBuildRetry(deps, scope, rec);
     case Phase.Building:
       return poll(deps, scope, rec);
+    case Phase.NeedsBuild: {
+      const stopped = await classifyTimedOutBuild(deps, scope, rec);
+      return explicit ? retryBuild(deps, scope, stopped) : stopped;
+    }
     case Phase.Ready:
       return recheck(deps, scope, rec);
     default:
@@ -980,7 +1119,7 @@ async function opLookup(
   if (!rec) return requestId === null ? { ok: true, view: null } : fail("not-found");
   if (explicit && rec.phase === Phase.Draft) return fail("bad-request", { view: toView(rec, deps.now()) });
   const next = await drive(deps, scope, rec, explicit);
-  return { ok: true, view: toView(next, deps.now()) };
+  return { ok: true, view: toView(next, deps.now(), deps.config?.retryEnabled === true) };
 }
 
 /** Is this phase one that counts against the single in-flight idea? */

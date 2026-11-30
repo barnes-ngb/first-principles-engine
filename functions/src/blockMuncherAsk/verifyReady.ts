@@ -32,9 +32,11 @@ import {
   BLOCK_MUNCHER_REPO,
   RAW_MAX_BYTES,
   TRUSTED_RESULT_AUTHOR,
+  WORKFLOW_FILE,
+  type BlockMuncherConfig,
   branchForIssue,
 } from "./config.js";
-import { claimsToBeResult, parseResultComment, previewUrlFor, rawUrlFor } from "./contract.js";
+import { claimsToBeResult, parseBuildStop, parseResultComment, previewUrlFor, rawUrlFor, type BuildStopCode } from "./contract.js";
 import type { GhComment, GhPull, GitHubPort } from "./githubPort.js";
 import { safeEqualHex, sha256Hex } from "./ids.js";
 
@@ -54,6 +56,7 @@ export type RejectReason = (typeof RejectReason)[keyof typeof RejectReason];
 export type ReadyVerdict =
   | { kind: "pending" }
   | { kind: "unavailable" }
+  | { kind: "stopped"; code: BuildStopCode; runId: number }
   | { kind: "rejected"; reason: RejectReason }
   | { kind: "ready"; result: { pr: number; commit: string; sha256: string; previewUrl: string } };
 
@@ -75,7 +78,42 @@ export function isIssuePull(pull: GhPull, prNumber: number, issueNumber: number)
   );
 }
 
-export async function verifyReady(gh: GitHubPort, issueNumber: number): Promise<ReadyVerdict> {
+export interface BuildAttempt {
+  title: string;
+  since: number;
+  config: Pick<BlockMuncherConfig, "botId" | "botLogin">;
+  retryCommentId: number | null;
+  retryOfRunId: number | null;
+}
+
+async function verifyStop(gh: GitHubPort, comments: GhComment[], attempt: BuildAttempt): Promise<ReadyVerdict> {
+  const matching = comments.flatMap((comment) => {
+    if (!trusted(comment) || comment.createdAt !== comment.updatedAt ||
+        !(Date.parse(comment.createdAt) >= attempt.since)) return [];
+    const stop = parseBuildStop(comment.body);
+    return stop && stop.runId !== attempt.retryOfRunId ? [stop] : [];
+  });
+  if (matching.length === 0) return { kind: "pending" };
+  try {
+    const verified: typeof matching = [];
+    for (const stop of matching) {
+      const run = await gh.getWorkflowRun(stop.runId);
+      if (run?.status === "completed" && run.conclusion === "failure" &&
+          run.id === stop.runId && run.attempt === 1 && run.branch === BASE_BRANCH &&
+          run.path === ".github/workflows/" + WORKFLOW_FILE &&
+          run.event === (attempt.retryCommentId === null ? "issues" : "issue_comment") &&
+          run.title === (attempt.retryCommentId === null ? attempt.title : attempt.title + ' retry ' + attempt.retryCommentId) &&
+          Date.parse(run.createdAt) >= attempt.since &&
+          run.actor.id === attempt.config.botId && run.actor.login === attempt.config.botLogin &&
+          run.actor.type === "Bot") verified.push(stop);
+    }
+    return verified.length === 1 ? { kind: "stopped", ...verified[0] } : { kind: "pending" };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+export async function verifyReady(gh: GitHubPort, issueNumber: number, attempt?: BuildAttempt): Promise<ReadyVerdict> {
   let comments: GhComment[] | null;
   try {
     comments = await gh.listIssueComments(issueNumber);
@@ -87,7 +125,7 @@ export async function verifyReady(gh: GitHubPort, issueNumber: number): Promise<
   // Only the trusted author's comments count. Anyone else — including a human
   // pasting the exact shape — is ignored, never an "ambiguity".
   const mine = comments.filter((c) => trusted(c) && claimsToBeResult(c.body));
-  if (mine.length === 0) return { kind: "pending" };
+  if (mine.length === 0) return attempt ? verifyStop(gh, comments, attempt) : { kind: "pending" };
   if (mine.length > 1) return { kind: "rejected", reason: RejectReason.Ambiguous };
   const comment = mine[0];
 

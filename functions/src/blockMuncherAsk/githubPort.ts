@@ -39,6 +39,7 @@ import {
   RAW_MAX_BYTES,
   RAW_ORIGIN,
   WORKFLOW_FILE,
+  branchForIssue,
 } from "./config.js";
 
 export interface GhUser {
@@ -83,6 +84,17 @@ export interface GhRun {
   createdAt: string;
   status: string;
 }
+export interface GhWorkflowRun extends GhRun {
+  id: number;
+  title: string;
+  path: string;
+  event: string;
+  branch: string;
+  conclusion: string | null;
+  attempt: number;
+  actor: GhUser;
+}
+
 export type RawResult =
   | { kind: "ok"; bytes: Uint8Array }
   | { kind: "not-found" }
@@ -119,6 +131,8 @@ export interface GitHubPort {
   getIssue(issueNumber: number): Promise<GhIssue | null>;
   /** Add ONE label. Throws `GhDefiniteError` or `GhAmbiguousError`. */
   addLabel(issueNumber: number, label: string): Promise<void>;
+  postRetryComment(issueNumber: number, body: string): Promise<GhComment>;
+  hasIssueProposal(issueNumber: number): Promise<boolean>;
   /** `null` when the list could not be read completely. */
   listIssueEvents(issueNumber: number): Promise<GhEvent[] | null>;
   /** `null` when the list could not be read completely. */
@@ -127,6 +141,8 @@ export interface GitHubPort {
   getPull(pullNumber: number): Promise<GhPull | null>;
   /** Anonymous. `complete: false` means the count cannot be trusted. */
   listWorkflowRuns(sinceIso: string): Promise<{ complete: boolean; runs: GhRun[] }>;
+  /** Anonymous. The exact public workflow run, or null if it does not exist. */
+  getWorkflowRun(runId: number): Promise<GhWorkflowRun | null>;
   /** Anonymous. Exact bytes of a public Raw URL, capped. Never follows a redirect. */
   fetchRaw(url: string, maxBytes: number): Promise<RawResult>;
 }
@@ -350,6 +366,23 @@ export function createGitHubPort(options: GitHubPortOptions): GitHubPort {
     return null; // more pages than we are willing to trust
   };
 
+  const readWorkflowRuns = async (query: string) => {
+    const { status, json } = await read(
+      repoPath + "/actions/workflows/" + encodeURIComponent(WORKFLOW_FILE) + "/runs?" + query,
+      "anonymous",
+    );
+    if (status !== 200 || !isRecord(json) || !Array.isArray(json.workflow_runs) || !Number.isSafeInteger(json.total_count)) {
+      throw new GhAmbiguousError("bad runs");
+    }
+    const runs: GhRun[] = json.workflow_runs.map((run) => {
+      if (!isRecord(run) || typeof run.created_at !== "string" || typeof run.status !== "string") {
+        throw new GhAmbiguousError("bad run");
+      }
+      return { createdAt: run.created_at, status: run.status };
+    });
+    return { complete: json.total_count === runs.length && runs.length < PER_PAGE, runs };
+  };
+
   return {
     async createIssue(input) {
       return mapIssue(await write(`${repoPath}/issues`, { title: input.title, body: input.body }));
@@ -381,6 +414,20 @@ export function createGitHubPort(options: GitHubPortOptions): GitHubPort {
       await write(`${repoPath}/issues/${issueNumber}/labels`, { labels: [label] });
     },
 
+    async postRetryComment(issueNumber, body) {
+      return mapComment(await write(repoPath + "/issues/" + issueNumber + "/comments", { body }));
+    },
+
+    async hasIssueProposal(issueNumber) {
+      const branch = branchForIssue(issueNumber);
+      const ref = await read(repoPath + "/git/ref/heads/" + branch, "anonymous");
+      if (ref.status !== 404) return true;
+      const { status, json } = await read(repoPath + "/pulls?state=all&per_page=1&head=" +
+        encodeURIComponent(BLOCK_MUNCHER_REPO.split("/")[0] + ":" + branch), "anonymous");
+      if (status !== 200 || !Array.isArray(json)) throw new GhAmbiguousError("unreadable proposal check");
+      return json.length !== 0;
+    },
+
     async listIssueEvents(issueNumber) {
       try {
         const rows = await readPages(
@@ -409,20 +456,28 @@ export function createGitHubPort(options: GitHubPortOptions): GitHubPort {
     },
 
     async listWorkflowRuns(sinceIso) {
-      const { json } = await read(
-        `${repoPath}/actions/workflows/${encodeURIComponent(WORKFLOW_FILE)}/runs?created=${encodeURIComponent(`>=${sinceIso}`)}&per_page=${PER_PAGE}`,
-        "anonymous",
-      );
-      if (!isRecord(json) || !Array.isArray(json.workflow_runs) || typeof json.total_count !== "number") {
-        throw new GhAmbiguousError("bad runs");
-      }
-      const runs: GhRun[] = json.workflow_runs.map((r) => {
-        if (!isRecord(r) || typeof r.created_at !== "string" || typeof r.status !== "string") {
-          throw new GhAmbiguousError("bad run");
-        }
-        return { createdAt: r.created_at, status: r.status };
-      });
-      return { complete: json.total_count <= runs.length && runs.length < PER_PAGE, runs };
+      const lookback = "created=" + encodeURIComponent(">=" + sinceIso) + "&per_page=" + PER_PAGE;
+      const [initial, retries] = await Promise.all([
+        readWorkflowRuns(lookback + "&event=issues"),
+        readWorkflowRuns(lookback + "&event=issue_comment&actor=" + encodeURIComponent(options.botLogin)),
+      ]);
+      return { complete: initial.complete && retries.complete, runs: [...initial.runs, ...retries.runs] };
+    },
+
+    async getWorkflowRun(runId) {
+      if (!Number.isSafeInteger(runId) || runId < 1) throw new GhAmbiguousError("bad run id");
+      const { status, json } = await read(repoPath + "/actions/runs/" + runId, "anonymous");
+      if (status === 404) return null;
+      if (!isRecord(json) || json.id !== runId || typeof json.display_title !== "string" ||
+          typeof json.path !== "string" || typeof json.event !== "string" ||
+          typeof json.head_branch !== "string" || typeof json.created_at !== "string" ||
+          typeof json.status !== "string" || (json.conclusion !== null && typeof json.conclusion !== "string") ||
+          typeof json.run_attempt !== "number") throw new GhAmbiguousError("bad workflow run");
+      return {
+        id: runId, title: json.display_title, path: json.path, event: json.event, branch: json.head_branch,
+        createdAt: json.created_at, status: json.status, conclusion: json.conclusion,
+        attempt: json.run_attempt, actor: mapUser(json.actor),
+      };
     },
 
     async fetchRaw(url, maxBytes) {

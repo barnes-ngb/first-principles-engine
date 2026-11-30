@@ -130,6 +130,42 @@ export function parseResultComment(body: string): ParsedResult | null {
 /** Does a body CLAIM to be the workflow's result, whether or not it is well formed? */
 export const claimsToBeResult = (body: string): boolean => body.includes(RESULT_LEAD);
 
+// The workflow emits one fixed sentence followed by the exact run URL.
+const BUILD_STOPS = {
+  "run-too-old": "Held: this run waited too long to start, so no automatic proposal was made. Nothing was changed. Ask an owner to file this idea again.",
+  "held-budget": "Held: the weekly limit for automatic game ideas is reached, or could not be confirmed. Nothing was changed. Ask an owner to file this idea again after the limit resets.",
+  "refused-request": "This request could not be used as a game idea (too long, empty, or not game-only). Nothing was changed.",
+  "model-failed": "The automatic helper did not return an answer. Nothing was changed.",
+  "proposal-rejected": "The automatic proposal broke a repository rule and was discarded. Nothing was changed.",
+  "build-failed": "The proposed change did not build, so it was discarded. Nothing was changed.",
+  "validation-failed": "The built proposal did not pass the independent check, so it was discarded. Nothing was changed.",
+  "stale-before-publish": "This issue or the default branch changed while the proposal was being made, so it was discarded. Nothing was changed.",
+  "publish-failed": "The automatic run stopped before a proposal was published. Nothing was merged.",
+} as const;
+
+export type BuildStopCode = keyof typeof BUILD_STOPS;
+
+const RETRYABLE_BUILD_STOPS = new Set<string>(["model-failed", "proposal-rejected", "build-failed", "validation-failed"]);
+export const isRetryableBuildStop = (code: string | null): boolean => code !== null && RETRYABLE_BUILD_STOPS.has(code);
+
+export const RETRY_PREFIX = "Block Muncher retry v1 ";
+
+/** Only the failed run and a digest of the approved public issue cross this boundary. */
+export function buildRetryCommand(runId: number, issueDigest: string): string {
+  if (!Number.isSafeInteger(runId) || runId <= 0 || !/^[a-f0-9]{64}$/.test(issueDigest)) {
+    throw new Error("invalid build retry");
+  }
+  return RETRY_PREFIX + runId + " " + issueDigest;
+}
+
+export function parseBuildStop(body: string): { code: BuildStopCode; runId: number } | null {
+  const delimiter = " Run: https://github.com/barnes-ngb/block-muncher/actions/runs/";
+  const [text, runId] = body.split(delimiter);
+  const code = (Object.keys(BUILD_STOPS) as BuildStopCode[]).find((key) => BUILD_STOPS[key] === text);
+  if (!code || !/^[1-9][0-9]{0,15}$/.test(runId ?? "") || !Number.isSafeInteger(Number(runId))) return null;
+  return body === BUILD_STOPS[code] + delimiter + runId ? { code, runId: Number(runId) } : null;
+}
+
 // ── URLs ────────────────────────────────────────────────────────────────────
 
 /** The exact public Raw URL of the binary at the verified commit. */

@@ -833,3 +833,31 @@ function deferred<T>() {
   })
   return { promise, resolve }
 }
+
+describe('retrying the same stopped build', () => {
+  const SENT = { want: 'Make blocks purple.', how: 'Check the next block.' }
+  it('keeps the saved idea visible and sends an explicit retry for its request id', async () => {
+    enrol()
+    const requestId = 'c'.repeat(32)
+    const issueUrl = 'https://github.com/barnes-ngb/block-muncher/issues/53'
+    const user = userEvent.setup()
+    const stopped = view({ requestId, issueUrl, state: 'sent-failed', line: ASK_STATE_LINES['build-stopped'],
+      canSend: true, publicLines: SENT })
+    const t = transport((data) => ({
+      ok: true,
+      view: data.action === 'retry'
+        ? { ...stopped, state: 'building', line: ASK_STATE_LINES['retrying-build'], canSend: false }
+        : stopped,
+    }))
+    render(card())
+    const retry = await screen.findByRole('button', { name: 'Try the same idea again' })
+    expect(screen.getByText(SENT.want)).toBeInTheDocument()
+    expect(t.of('retry')).toHaveLength(0)
+    await user.click(retry)
+    await screen.findByText(ASK_STATE_LINES['retrying-build'])
+    expect(t.of('retry')).toMatchObject([{ requestId }])
+    expect(t.of('submit')).toHaveLength(0)
+    expect(screen.getByText(SENT.want)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Play my change' })).not.toBeInTheDocument()
+  })
+})
