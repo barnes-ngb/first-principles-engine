@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   MAX_ACTIVITY_ALIASES,
+  activityMatchNames,
   activityNames,
   matchesActivityName,
   normalizeAliases,
@@ -56,6 +57,69 @@ describe('matchesActivityName', () => {
   it('never matches an empty candidate', () => {
     expect(matchesActivityName(config, '')).toBe(false)
     expect(matchesActivityName(config, null)).toBe(false)
+  })
+})
+
+// ── activityMatchNames ─────────────────────────────────────────
+//
+// The LOOKUP list used by the scan matcher, Curriculum's scan guard, both
+// certificate paths, and the workbook bridge. It includes the `curriculum`
+// publisher slot that `activityNames` (the DISPLAY list) deliberately omits.
+
+describe('activityMatchNames', () => {
+  it('includes name, aliases and the curriculum field', () => {
+    const names = activityMatchNames({
+      name: 'Math',
+      aliases: ['SGAB Math'],
+      curriculum: 'Simply Good and Beautiful Math K — Course Book',
+    })
+    expect(names).toContain('Math')
+    expect(names).toContain('SGAB Math')
+    expect(names).toContain('Simply Good and Beautiful Math K — Course Book')
+  })
+
+  it('does not duplicate when curriculum keys the same as the name', () => {
+    const names = activityMatchNames({ name: 'Math K', curriculum: 'math k!' })
+    expect(names).toEqual(['Math K'])
+  })
+
+  it('does not duplicate when curriculum keys the same as an alias', () => {
+    const names = activityMatchNames({
+      name: 'Math',
+      aliases: ['Math K'],
+      curriculum: 'Math K!',
+    })
+    expect(names).toEqual(['Math', 'Math K'])
+  })
+
+  it('handles a non-string curriculum field', () => {
+    expect(activityMatchNames({ name: 'Math K', curriculum: 42 as unknown as string })).toEqual([
+      'Math K',
+    ])
+  })
+
+  it('handles whitespace-only curriculum', () => {
+    expect(activityMatchNames({ name: 'Math K', curriculum: '   ' })).toEqual(['Math K'])
+  })
+
+  it('is empty for a null config', () => {
+    expect(activityMatchNames(null)).toEqual([])
+  })
+})
+
+describe('matchesActivityName — curriculum slot', () => {
+  it('matches a candidate against the curriculum field', () => {
+    const config = {
+      name: 'Math',
+      aliases: ['SGAB Math'],
+      curriculum: 'Simply Good and Beautiful Math K — Course Book',
+    }
+    expect(matchesActivityName(config, 'Simply Good and Beautiful Math K — Course Book')).toBe(true)
+  })
+
+  it('still rejects a name differing by a real word via curriculum', () => {
+    const config = { name: 'Math', curriculum: 'Good and the Beautiful Math' }
+    expect(matchesActivityName(config, 'The Good and the Beautiful Math')).toBe(false)
   })
 })
 
