@@ -10,11 +10,22 @@ import {
   alreadyRecordedNotice,
   buildHistoryRows,
   childSwitchNotice,
+  correctionPreamble,
   draftIsEmpty,
   emptyNativeProgressDraft,
   enteredOnLabel,
   failureNotice,
+  linkedCompletionTail,
+  nativeNumberIsStorableExactly,
+  NATIVE_MEANING_LABEL,
+  NATIVE_MEANINGS,
+  NATIVE_PROGRAM_LABEL,
+  NATIVE_PROGRAM_UNIT,
+  NATIVE_PROGRAMS,
   NATIVE_PROGRESS_NO_PLANNING_NOTICE,
+  NATIVE_SOURCE_LABEL,
+  NATIVE_SOURCE_SHORT,
+  NATIVE_SOURCES,
   newEntryKey,
   NOTE_MAX_LENGTH,
   notSentNotice,
@@ -29,6 +40,7 @@ import {
   strandedCorrectionNote,
   strandedSaveNotice,
   strandedSaveTitle,
+  summarizeObservations,
   summarizeProgram,
   summarySentence,
   type NativeProgressDraft,
@@ -435,5 +447,114 @@ describe('corrections', () => {
     const rows = buildHistoryRows([fix])
     expect(rows[0].corrects).toBeNull()
     expect(rows[0].correctedBy).toEqual([])
+  })
+})
+
+// ── nativeNumberIsStorableExactly ───────────────────────────────
+
+describe('nativeNumberIsStorableExactly', () => {
+  it('accepts a safe integer whose digits match', () => {
+    expect(nativeNumberIsStorableExactly(20, '20')).toBe(true)
+    expect(nativeNumberIsStorableExactly(1, '1')).toBe(true)
+    expect(nativeNumberIsStorableExactly(0, '0')).toBe(true)
+  })
+
+  it('rejects when the string representation differs', () => {
+    expect(nativeNumberIsStorableExactly(20, '020')).toBe(false)
+    expect(nativeNumberIsStorableExactly(20, '20.0')).toBe(false)
+    expect(nativeNumberIsStorableExactly(20, ' 20')).toBe(false)
+  })
+
+  it('rejects non-safe-integer values', () => {
+    expect(nativeNumberIsStorableExactly(1.5, '1.5')).toBe(false)
+    expect(nativeNumberIsStorableExactly(NaN, 'NaN')).toBe(false)
+    expect(nativeNumberIsStorableExactly(Infinity, 'Infinity')).toBe(false)
+  })
+})
+
+// ── linkedCompletionTail ────────────────────────────────────────
+
+describe('linkedCompletionTail', () => {
+  it('returns "Nothing else changed" when no linked completion', () => {
+    expect(linkedCompletionTail(undefined)).toBe('Nothing else changed.')
+  })
+
+  it('reports a successful revocation', () => {
+    const tail = linkedCompletionTail({ status: 'revoked' })
+    expect(tail).toContain('withdrawn')
+    expect(tail).toContain('taken back')
+    expect(tail).toContain('No hours')
+  })
+
+  it('reports a failed revocation', () => {
+    const tail = linkedCompletionTail({ status: 'revoke-failed' } as { status: string })
+    expect(tail).toContain('withdrawn')
+    expect(tail).toContain('learning picture could not be updated')
+  })
+})
+
+// ── correctionPreamble ──────────────────────────────────────────
+
+describe('correctionPreamble', () => {
+  it('names the original row', () => {
+    const original = observation({ nativeNumber: 42 })
+    const text = correctionPreamble(original)
+    expect(text).toContain('42')
+  })
+})
+
+// ── summarizeObservations ───────────────────────────────────────
+
+describe('summarizeObservations', () => {
+  it('returns one summary per program that has observations', () => {
+    const ms = observation({ program: NativeProgressProgram.Mathseeds })
+    const fp = observation({
+      id: 'lincoln__e2',
+      entryKey: 'e2',
+      program: NativeProgressProgram.FastPhonics,
+      nativeNumber: 15,
+    })
+    const summaries = summarizeObservations([ms, fp])
+    expect(summaries).toHaveLength(2)
+    const programs = summaries.map((s) => s.program)
+    expect(programs).toContain(NativeProgressProgram.Mathseeds)
+    expect(programs).toContain(NativeProgressProgram.FastPhonics)
+  })
+
+  it('excludes programs with no observations', () => {
+    const summaries = summarizeObservations([
+      observation({ program: NativeProgressProgram.Mathseeds }),
+    ])
+    for (const s of summaries) {
+      expect(s.count).toBeGreaterThan(0)
+    }
+  })
+
+  it('returns empty for no observations', () => {
+    expect(summarizeObservations([])).toEqual([])
+  })
+})
+
+// ── label record completeness ───────────────────────────────────
+
+describe('label records', () => {
+  it('every NATIVE_PROGRAM has a label and a unit', () => {
+    for (const program of NATIVE_PROGRAMS) {
+      expect(NATIVE_PROGRAM_LABEL[program]).toBeTruthy()
+      expect(NATIVE_PROGRAM_UNIT[program]).toBeTruthy()
+    }
+  })
+
+  it('every NATIVE_MEANING has a label', () => {
+    for (const meaning of NATIVE_MEANINGS) {
+      expect(NATIVE_MEANING_LABEL[meaning]).toBeTruthy()
+    }
+  })
+
+  it('every NATIVE_SOURCE has both a label and a short form', () => {
+    for (const source of NATIVE_SOURCES) {
+      expect(NATIVE_SOURCE_LABEL[source]).toBeTruthy()
+      expect(NATIVE_SOURCE_SHORT[source]).toBeTruthy()
+    }
   })
 })
