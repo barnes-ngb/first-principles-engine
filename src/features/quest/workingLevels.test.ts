@@ -11,6 +11,12 @@ import {
   deriveReadingWorkingLevelFromScan,
   canOverwriteWorkingLevel,
   manualOverrideHolds,
+  sessionHighWaterLevel,
+  computeQuestActivityMarker,
+  computeWritingLevelFromSpellingQuestions,
+  deriveSpellingFindings,
+  computeSentenceLevelFromQuestions,
+  deriveSentenceFindings,
 } from './workingLevels'
 
 // ── Helpers ─────────────────────────────────────────────────────
@@ -757,5 +763,274 @@ describe('deriveReadingWorkingLevelFromScan', () => {
     expect(result).not.toBeNull()
     expect(result!.evidence).toContain('Good and the Beautiful Reading')
     expect(result!.evidence).toContain('Lesson 60')
+  })
+})
+
+// ── sessionHighWaterLevel ────────────────────────────────────────
+
+describe('sessionHighWaterLevel', () => {
+  it('returns the highest correct-answer level', () => {
+    const qs = makeQuestions([
+      { level: 2, correct: true },
+      { level: 3, correct: true },
+      { level: 4, correct: false },
+      { level: 5, correct: true },
+    ])
+    expect(sessionHighWaterLevel(qs, 3)).toBe(5)
+  })
+
+  it('falls back to the given fallback when nothing is correct', () => {
+    const qs = makeQuestions([
+      { level: 2, correct: false },
+      { level: 3, correct: false },
+    ])
+    expect(sessionHighWaterLevel(qs, 4)).toBe(4)
+  })
+
+  it('excludes skipped and flagged questions', () => {
+    const qs = makeQuestions([
+      { level: 5, correct: true, skipped: true },
+      { level: 6, correct: true, flaggedAsError: true },
+      { level: 3, correct: true },
+    ])
+    expect(sessionHighWaterLevel(qs, 1)).toBe(3)
+  })
+
+  it('never returns below 1', () => {
+    expect(sessionHighWaterLevel([], 0)).toBe(1)
+  })
+})
+
+// ── computeQuestActivityMarker ──────────────────────────────────
+
+describe('computeQuestActivityMarker', () => {
+  it('reports rose when no prior level exists (first signal)', () => {
+    const marker = computeQuestActivityMarker({
+      priorLevel: undefined,
+      newLevel: 3,
+      sessionHighWater: 3,
+      at: '2026-10-10T12:00:00Z',
+    })
+    expect(marker.outcome).toBe('rose')
+    expect(marker.levelReached).toBe(3)
+  })
+
+  it('reports rose when new level is strictly higher', () => {
+    const marker = computeQuestActivityMarker({
+      priorLevel: 2,
+      newLevel: 4,
+      sessionHighWater: 4,
+    })
+    expect(marker.outcome).toBe('rose')
+  })
+
+  it('reports held when new level equals prior', () => {
+    const marker = computeQuestActivityMarker({
+      priorLevel: 3,
+      newLevel: 3,
+      sessionHighWater: 4,
+    })
+    expect(marker.outcome).toBe('held')
+    expect(marker.levelReached).toBe(4)
+  })
+
+  it('reports held when new level is lower', () => {
+    const marker = computeQuestActivityMarker({
+      priorLevel: 5,
+      newLevel: 3,
+      sessionHighWater: 4,
+    })
+    expect(marker.outcome).toBe('held')
+  })
+
+  it('reports held when no new level was derived', () => {
+    const marker = computeQuestActivityMarker({
+      priorLevel: 3,
+      newLevel: undefined,
+      sessionHighWater: 5,
+    })
+    expect(marker.outcome).toBe('held')
+  })
+
+  it('levelReached is always at least 1', () => {
+    const marker = computeQuestActivityMarker({
+      priorLevel: undefined,
+      newLevel: undefined,
+      sessionHighWater: 0,
+    })
+    expect(marker.levelReached).toBe(1)
+  })
+})
+
+// ── computeWritingLevelFromSpellingQuestions (FEAT-11 Phase 1) ──
+
+describe('computeWritingLevelFromSpellingQuestions', () => {
+  function spellQ(overrides: Partial<SessionQuestion> = {}): SessionQuestion {
+    return makeQuestion({ type: 'spell-word', skill: 'writing.spelling.cvc', ...overrides })
+  }
+
+  it('returns the highest correct level', () => {
+    const qs = [
+      spellQ({ level: 2, correct: true }),
+      spellQ({ level: 3, correct: true }),
+      spellQ({ level: 4, correct: false }),
+    ]
+    const result = computeWritingLevelFromSpellingQuestions(qs)
+    expect(result).not.toBeNull()
+    expect(result!.level).toBe(3)
+    expect(result!.source).toBe('quest')
+  })
+
+  it('gentle downstep when nothing correct', () => {
+    const qs = [
+      spellQ({ level: 3, correct: false }),
+      spellQ({ level: 3, correct: false }),
+    ]
+    const result = computeWritingLevelFromSpellingQuestions(qs)
+    expect(result).not.toBeNull()
+    expect(result!.level).toBe(2) // 3 - 1
+  })
+
+  it('never goes below 1', () => {
+    const qs = [spellQ({ level: 1, correct: false })]
+    const result = computeWritingLevelFromSpellingQuestions(qs)
+    expect(result).not.toBeNull()
+    expect(result!.level).toBe(1)
+  })
+
+  it('returns null for no spelling questions', () => {
+    const qs = [makeQuestion({ type: 'multiple-choice', level: 3, correct: true })]
+    expect(computeWritingLevelFromSpellingQuestions(qs)).toBeNull()
+  })
+
+  it('returns null for empty input', () => {
+    expect(computeWritingLevelFromSpellingQuestions([])).toBeNull()
+  })
+
+  it('excludes skipped and flagged', () => {
+    const qs = [
+      spellQ({ level: 5, correct: true, skipped: true }),
+      spellQ({ level: 2, correct: true }),
+    ]
+    const result = computeWritingLevelFromSpellingQuestions(qs)
+    expect(result!.level).toBe(2)
+  })
+})
+
+// ── deriveSpellingFindings ──────────────────────────────────────
+
+describe('deriveSpellingFindings', () => {
+  function spellQ(overrides: Partial<SessionQuestion> = {}): SessionQuestion {
+    return makeQuestion({ type: 'spell-word', skill: 'writing.spelling.cvc', ...overrides })
+  }
+
+  it('returns one finding per spelling skill', () => {
+    const qs = [
+      spellQ({ skill: 'writing.spelling.cvc', correct: true }),
+      spellQ({ skill: 'writing.spelling.blends', correct: false }),
+    ]
+    const findings = deriveSpellingFindings(qs)
+    expect(findings).toHaveLength(2)
+    const skills = findings.map((f) => f.skill)
+    expect(skills).toContain('writing.spelling.cvc')
+    expect(skills).toContain('writing.spelling.blends')
+  })
+
+  it('caps status at emerging — never mastered', () => {
+    const qs = [
+      spellQ({ skill: 'writing.spelling.cvc', correct: true }),
+      spellQ({ skill: 'writing.spelling.cvc', correct: true }),
+      spellQ({ skill: 'writing.spelling.cvc', correct: true }),
+    ]
+    const findings = deriveSpellingFindings(qs)
+    expect(findings).toHaveLength(1)
+    expect(findings[0].status).toBe('emerging')
+  })
+
+  it('reports not-yet when nothing correct for a skill', () => {
+    const qs = [spellQ({ skill: 'writing.spelling.cvc', correct: false })]
+    const findings = deriveSpellingFindings(qs)
+    expect(findings[0].status).toBe('not-yet')
+  })
+
+  it('returns empty for no spelling questions', () => {
+    expect(deriveSpellingFindings([])).toEqual([])
+    expect(deriveSpellingFindings([makeQuestion()])).toEqual([])
+  })
+})
+
+// ── computeSentenceLevelFromQuestions (FEAT-11 Phase 2) ─────────
+
+describe('computeSentenceLevelFromQuestions', () => {
+  function sentQ(overrides: Partial<SessionQuestion> = {}): SessionQuestion {
+    return makeQuestion({
+      type: 'build-sentence',
+      skill: 'writing.composition.sentence',
+      ...overrides,
+    })
+  }
+
+  it('returns the highest correct level', () => {
+    const qs = [
+      sentQ({ level: 2, correct: true }),
+      sentQ({ level: 4, correct: true }),
+      sentQ({ level: 5, correct: false }),
+    ]
+    const result = computeSentenceLevelFromQuestions(qs)
+    expect(result).not.toBeNull()
+    expect(result!.level).toBe(4)
+    expect(result!.source).toBe('quest')
+  })
+
+  it('gentle downstep when nothing correct', () => {
+    const qs = [sentQ({ level: 3, correct: false })]
+    const result = computeSentenceLevelFromQuestions(qs)
+    expect(result!.level).toBe(2)
+  })
+
+  it('never goes below 1', () => {
+    const qs = [sentQ({ level: 1, correct: false })]
+    expect(computeSentenceLevelFromQuestions(qs)!.level).toBe(1)
+  })
+
+  it('returns null for no sentence questions', () => {
+    expect(computeSentenceLevelFromQuestions([makeQuestion()])).toBeNull()
+    expect(computeSentenceLevelFromQuestions([])).toBeNull()
+  })
+})
+
+// ── deriveSentenceFindings ─────────────────────────────────────
+
+describe('deriveSentenceFindings', () => {
+  function sentQ(overrides: Partial<SessionQuestion> = {}): SessionQuestion {
+    return makeQuestion({
+      type: 'build-sentence',
+      skill: 'writing.composition.sentence',
+      ...overrides,
+    })
+  }
+
+  it('returns one finding per sentence skill', () => {
+    const qs = [
+      sentQ({ skill: 'writing.sentence.simple', correct: true }),
+      sentQ({ skill: 'writing.sentence.compound', correct: false }),
+    ]
+    const findings = deriveSentenceFindings(qs)
+    expect(findings).toHaveLength(2)
+  })
+
+  it('caps status at emerging — never mastered', () => {
+    const qs = [sentQ({ correct: true }), sentQ({ correct: true }), sentQ({ correct: true })]
+    const findings = deriveSentenceFindings(qs)
+    expect(findings[0].status).toBe('emerging')
+  })
+
+  it('reports not-yet when nothing correct', () => {
+    const qs = [sentQ({ correct: false })]
+    expect(deriveSentenceFindings(qs)[0].status).toBe('not-yet')
+  })
+
+  it('returns empty for no sentence questions', () => {
+    expect(deriveSentenceFindings([])).toEqual([])
   })
 })
