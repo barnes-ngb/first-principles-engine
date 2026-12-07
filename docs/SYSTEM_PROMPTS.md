@@ -46,6 +46,7 @@ src/core/ai/useAI.ts              functions/src/ai/
                                       conundrum  → handleConundrum
                                       weeklyFocus → handleWeeklyFocus
                                       scan       → handleScan
+                                      pageCheck  → handlePageCheck  (before-work page check; prospective, reuses the `scan` slices — tasks/pageCheck.ts)
                                       shellyChat → handleShellyChat
                                       foundationsReview → handleFoundationsReview
                                       chapterQuestions → handleChapterQuestions

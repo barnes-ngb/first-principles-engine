@@ -12,20 +12,20 @@ Homeschool management app for the Barnes family: Shelly (parent, fibromyalgia), 
 
 **Tech:** React + TypeScript + Vite, Firebase (Auth/Firestore/Storage/Functions/Hosting), MUI, Claude + OpenAI image stack.
 
-**Scale (historical snapshot at 12ad312b1586437979a6a46cf9d91eb0288aa74b, 2026-09-28):**
+**Scale (historical snapshot at 8a658ddf0f8ca1d63884ba1c5f8660bed1bab960, 2026-12-07):**
 | Metric | Value |
 | --- | ---: |
-| TypeScript lines (src and functions/src) | 382731 |
-| Commits reachable from pinned revision | 3783 |
-| Test source files in those roots | 724 |
-| Unique CURRENT Markdown documents | 74 |
-| CURRENT documents last touched more than 30 days earlier | 42 |
+| TypeScript lines (src and functions/src) | 532314 |
+| Commits reachable from pinned revision | 4288 |
+| Test source files in those roots | 914 |
+| Unique CURRENT Markdown documents | 82 |
+| CURRENT documents last touched more than 30 days earlier | 77 |
 
-Derived by `node scripts/health-census.mjs --rev=12ad312b1586437979a6a46cf9d91eb0288aa74b --as-of=2026-09-28`. See HEALTH_REPORT.md for counting scope and limitations.
+Derived by `node scripts/health-census.mjs --rev=8a658ddf0f8ca1d63884ba1c5f8660bed1bab960 --as-of=2026-12-07`. See HEALTH_REPORT.md for counting scope and limitations.
 
 ## Navigation
-**Parent:** Today, Plan My Week, Curriculum, Review (Week · Month tabs, replacing the former standalone Weekly Review nav entry and absorbing the Progress tab's former Monthly Books tab — `ProgressPage`'s `?tab=monthly-books` now redirects to Review's Month view), Progress (**Foundations** · Learning Map · Curriculum · Skill Snapshot · Word Wall — Foundations is index 0, absorbing the former Learning Profile tab with dispositions as a section, FEAT-65), Records, Books, **Watch Library** (FEAT-132 — its own top-level parent entry at `/watch`, moved out of Settings), **Barnes Bros**, Game Workshop, Dad Lab, Settings, Ask AI  
-**Kid:** Today, Knowledge Mine, My Books, **Books About Me**, **My Hero** (Hero Hub), **Barnes Bros**, Game Workshop, Dad Lab
+**Parent:** Today, Plan My Week, Curriculum, Review (Week · Month tabs, replacing the former standalone Weekly Review nav entry and absorbing the Progress tab's former Monthly Books tab — `ProgressPage`'s `?tab=monthly-books` now redirects to Review's Month view), Progress (**Foundations** · Learning Map · Curriculum · Skill Snapshot · Word Wall — Foundations is index 0, absorbing the former Learning Profile tab with dispositions as a section, FEAT-65), Records, Books, **Stonebridge** (the village as its own page, `/stonebridge`), **Watch Library** (FEAT-132 — its own top-level parent entry at `/watch`, moved out of Settings), **Barnes Bros**, Game Workshop, **Build Studio** (LOCAL-BUILD-001 — shown only when the selected child's per-child opt-in is on), Dad Lab, Settings, Ask AI  
+**Kid:** Today, **Build Studio** (opt-in only), Knowledge Mine, My Books, **Books About Me**, **My Hero** (Hero Hub), **Stonebridge**, **Barnes Bros**, Game Workshop, Dad Lab
 
 ---
 
@@ -368,7 +368,7 @@ Two distinct chat-shaped tasks exist; do not conflate them. (This bit Chat-Link 
 | `chat` | `src/features/books/StoryGuidePage.tsx:90` (kid story-shaping prompt) and `src/features/books/useComprehensionQuestions.ts:68` (comprehension Q generation). Lightweight, kid-facing utility. | `["charter", "childProfile"]` only (`functions/src/ai/contextSlices.ts:52`). Model: Haiku. `maxTokens: 1024`. | Must NOT gain Lincoln's eval / disposition / teach-back context — would dump heavy data into kid prompts. Pinned by a cross-task isolation test in `contextSlices.test.ts`. |
 | `shellyChat` | `src/features/shelly-chat/ShellyChatPage.tsx:523`. Shelly's main chat UI. | 14 shared slices via `buildContextForTask("shellyChat", …)` (`contextSlices.ts:65-70`) plus 11 supplemental queries in `tasks/shellyChat.ts` (the 9th is FEAT-135's `activityConfigs` read behind the `ACTIVITIES` section; the 10th is FEAT-149's `watchLibrary` read behind the `WATCH LIBRARY` section; the 11th is FEAT-142's five-doc `getAll` of this week's day logs behind the `THIS WEEK` section). Model: Sonnet. `maxTokens: 2000`. | Supplemental block includes disposition profile (from `child.dispositionCache.result.dispositions` with `dispositionOverrides` applied), 5-row weekly review strip, conundrum title, completion patterns, conundrum/chapter response counts, and recent teach-backs (last 14 days, limit 10). Child-scoped `PLANNING-PARTNER MODE` addendum in the role section. |
 
-Other chat-dispatched task types (21 total in `tasks/index.ts` registry) are independent: `plan`, `generate`, `evaluate`, `quest`, `generateStory`, `reviseStory`, `revisePage`, `workshop`, `analyzeWorkbook`, `disposition`, `conundrum`, `weeklyFocus`, `scan`, `shellyChat`, `foundationsReview`, `chapterQuestions`, `bookLookup`, `lessonVideo`, `helpCard`, `monthlyReview`, `chat`. `analyzeEvaluationPatterns` is exported separately.
+Other chat-dispatched task types (22 total in `tasks/index.ts` registry) are independent: `plan`, `generate`, `evaluate`, `quest`, `generateStory`, `reviseStory`, `revisePage`, `workshop`, `analyzeWorkbook`, `disposition`, `conundrum`, `weeklyFocus`, `scan`, `pageCheck`, `shellyChat`, `foundationsReview`, `chapterQuestions`, `bookLookup`, `lessonVideo`, `helpCard`, `monthlyReview`, `chat`. `analyzeEvaluationPatterns` is exported separately.
 
 ### What Ask AI can change directly — and what it can't (FEAT-135 · FEAT-142 · FEAT-143 · FEAT-149)
 
