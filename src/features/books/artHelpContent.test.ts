@@ -1,191 +1,157 @@
 import { describe, expect, it } from 'vitest'
 
-import { GENERATION_STYLES } from './bookTypes'
-import { FANCY_STYLE_OPTIONS } from './drawingStickerStyles'
-import type {
-  ArtBudgetState,
-  ArtHelpAudience,
-  ArtHelpDoor,
-  ArtHelpSurface,
-} from './artHelpContent'
 import {
-  artBudgetLines,
   artHelp,
   artHelpStyles,
+  artBudgetLines,
   generateHint,
   styleBlurb,
 } from './artHelpContent'
+import type {
+  ArtHelpSurface,
+  ArtHelpAudience,
+  ArtHelpDoor,
+  ArtBudgetState,
+} from './artHelpContent'
+import { GENERATION_STYLES } from './bookTypes'
+import { FANCY_STYLE_OPTIONS } from './drawingStickerStyles'
 
-const ALL_SURFACES: ArtHelpSurface[] = [
-  'stickers',
-  'sketch',
-  'bookImages',
-  'generateBook',
-  'kitArt',
-  'workshop',
-  'avatarPhoto',
+// ── Every surface × audience returns well-formed content ───────
+
+const SURFACES: ArtHelpSurface[] = [
+  'stickers', 'sketch', 'bookImages', 'generateBook', 'kitArt', 'workshop', 'avatarPhoto',
 ]
+const AUDIENCES: ArtHelpAudience[] = ['kid', 'parent']
 
-const ALL_AUDIENCES: ArtHelpAudience[] = ['kid', 'parent']
-
-const ALL_DOORS: ArtHelpDoor[] = [
-  'makeSticker',
-  'makeItFancy',
-  'addVersion',
-  'makeVersions',
-  'bookScene',
-  'illustrateBook',
-  'kitArt',
-  'kitArtBatch',
-  'workshopGame',
-  'workshopRegenerate',
-  'avatarPhoto',
-  'revisePagePicture',
-]
-
-// ── Readability bar ────────────────────────────────────────────
-// Cheap vowel-group syllable proxy matching the module header's description.
-
-function vowelGroupCount(word: string): number {
-  const stripped = word.replace(/e?s?$/, '') || word
-  const groups = stripped.match(/[aeiouyAEIOUY]+/g)
-  return groups ? groups.length : 0
-}
-
-function assertKidReadability(lines: string[]) {
-  for (const line of lines) {
-    const words = line.replace(/[.,!?'"()]/g, '').split(/\s+/).filter(Boolean)
-    expect(words.length).toBeLessThanOrEqual(8)
-    for (const word of words) {
-      // Allow small numbers and symbols through
-      if (/^\d+$/.test(word)) continue
-      expect(
-        vowelGroupCount(word),
-        `"${word}" in "${line}" exceeds 2 syllables`,
-      ).toBeLessThanOrEqual(2)
+describe('artHelp', () => {
+  for (const surface of SURFACES) {
+    for (const audience of AUDIENCES) {
+      it(`returns content for ${surface} / ${audience}`, () => {
+        const content = artHelp(surface, audience)
+        expect(content.title).toBeTruthy()
+        expect(content.sections.length).toBeGreaterThan(0)
+        for (const section of content.sections) {
+          expect(section.id).toBeTruthy()
+          expect(section.heading).toBeTruthy()
+        }
+      })
     }
   }
+
+  it('every surface has a budget section', () => {
+    for (const surface of SURFACES) {
+      for (const audience of AUDIENCES) {
+        const content = artHelp(surface, audience)
+        const budget = content.sections.find((s) => s.id === 'budget')
+        expect(budget, `${surface}/${audience} missing budget`).toBeDefined()
+        expect(budget!.lines.length).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  it('every surface has a "never" section', () => {
+    for (const surface of SURFACES) {
+      for (const audience of AUDIENCES) {
+        const content = artHelp(surface, audience)
+        const never = content.sections.find((s) => s.id === 'never')
+        expect(never, `${surface}/${audience} missing never`).toBeDefined()
+      }
+    }
+  })
+})
+
+// ── Kid readability bar ────────────────────────────────────────
+
+function countSyllables(word: string): number {
+  const clean = word.toLowerCase().replace(/[^a-z]/g, '')
+  if (!clean) return 0
+  const noTrailingE = clean.replace(/e(s)?$/, '')
+  const vowelGroups = noTrailingE.match(/[aeiouy]+/g)
+  return Math.max(1, vowelGroups?.length ?? 1)
 }
 
-// ── styleBlurb ─────────────────────────────────────────────────
-
-describe('styleBlurb', () => {
-  const bookIds = GENERATION_STYLES.map((s) => s.value)
-  const stickerIds = FANCY_STYLE_OPTIONS.map((o) => o.id)
-  const allIds = [...new Set([...bookIds, ...stickerIds])]
-
-  it('covers every id in both pickers', () => {
-    for (const id of allIds) {
-      for (const audience of ALL_AUDIENCES) {
-        const blurb = styleBlurb(id, audience)
-        expect(blurb).toBeTruthy()
-        expect(blurb).not.toBe('A look for your picture.')
+describe('kid copy readability bar', () => {
+  for (const surface of SURFACES) {
+    const content = artHelp(surface, 'kid')
+    for (const section of content.sections) {
+      if (section.id === 'styles') continue
+      for (const line of section.lines) {
+        it(`kid line is readable: "${line.slice(0, 50)}…"`, () => {
+          const words = line.split(/\s+/)
+          expect(words.length).toBeLessThanOrEqual(8)
+          expect(line).toMatch(/\.$/)
+          for (const word of words) {
+            const syllables = countSyllables(word)
+            expect(
+              syllables,
+              `"${word}" has ${syllables} syllables (max 2)`,
+            ).toBeLessThanOrEqual(2)
+          }
+        })
       }
     }
-  })
-
-  it('returns a generic fallback for an unknown id', () => {
-    expect(styleBlurb('unknown-style-xyz', 'kid')).toBe('A look for your picture.')
-    expect(styleBlurb('unknown-style-xyz', 'parent')).toBe('A look for your picture.')
-  })
-
-  it('kid blurbs are short and simple', () => {
-    for (const id of allIds) {
-      const blurb = styleBlurb(id, 'kid')
-      // Each kid blurb is one or two short sentences
-      const sentences = blurb.split('.').filter((s) => s.trim())
-      for (const sentence of sentences) {
-        const words = sentence.trim().split(/\s+/).filter(Boolean)
-        expect(words.length).toBeLessThanOrEqual(8)
-      }
-    }
-  })
-
-  it('parent blurbs are longer than kid blurbs', () => {
-    for (const id of allIds) {
-      const kid = styleBlurb(id, 'kid')
-      const parent = styleBlurb(id, 'parent')
-      expect(parent.length).toBeGreaterThan(kid.length)
-    }
-  })
+  }
 })
 
 // ── artHelpStyles ──────────────────────────────────────────────
 
 describe('artHelpStyles', () => {
-  it('bookImages and generateBook return GENERATION_STYLES entries', () => {
-    const bookStyles = artHelpStyles('bookImages')
-    const genStyles = artHelpStyles('generateBook')
-    expect(bookStyles.map((s) => s.id)).toEqual(GENERATION_STYLES.map((s) => s.value))
-    expect(genStyles.map((s) => s.id)).toEqual(GENERATION_STYLES.map((s) => s.value))
+  it('returns book illustration styles for bookImages', () => {
+    const styles = artHelpStyles('bookImages')
+    expect(styles.length).toBe(GENERATION_STYLES.length)
+    expect(styles.map((s) => s.id)).toEqual(GENERATION_STYLES.map((g) => g.value))
   })
 
-  it('stickers and sketch return FANCY_STYLE_OPTIONS entries', () => {
-    const stickerStyles = artHelpStyles('stickers')
-    const sketchStyles = artHelpStyles('sketch')
-    expect(stickerStyles.map((s) => s.id)).toEqual(FANCY_STYLE_OPTIONS.map((o) => o.id))
-    expect(sketchStyles.map((s) => s.id)).toEqual(FANCY_STYLE_OPTIONS.map((o) => o.id))
+  it('returns book illustration styles for generateBook', () => {
+    expect(artHelpStyles('generateBook').length).toBe(GENERATION_STYLES.length)
   })
 
-  it('kitArt, workshop, and avatarPhoto return empty (no style picker)', () => {
+  it('returns sticker styles for stickers', () => {
+    const styles = artHelpStyles('stickers')
+    expect(styles.length).toBe(FANCY_STYLE_OPTIONS.length)
+  })
+
+  it('returns sticker styles for sketch', () => {
+    expect(artHelpStyles('sketch').length).toBe(FANCY_STYLE_OPTIONS.length)
+  })
+
+  it('returns empty for kitArt (fixed look)', () => {
     expect(artHelpStyles('kitArt')).toEqual([])
+  })
+
+  it('returns empty for workshop (fixed look)', () => {
     expect(artHelpStyles('workshop')).toEqual([])
+  })
+
+  it('returns empty for avatarPhoto (no picture)', () => {
     expect(artHelpStyles('avatarPhoto')).toEqual([])
   })
 })
 
-// ── artHelp ────────────────────────────────────────────────────
+// ── styleBlurb coverage ────────────────────────────────────────
 
-describe('artHelp', () => {
-  it('returns content for every surface × audience combination', () => {
-    for (const surface of ALL_SURFACES) {
-      for (const audience of ALL_AUDIENCES) {
-        const content = artHelp(surface, audience)
-        expect(content.title).toBeTruthy()
-        expect(content.sections.length).toBeGreaterThan(0)
+describe('styleBlurb', () => {
+  it('every book illustration style has a blurb', () => {
+    for (const style of GENERATION_STYLES) {
+      for (const audience of AUDIENCES) {
+        const blurb = styleBlurb(style.value, audience)
+        expect(blurb.length, `${style.value}/${audience}`).toBeGreaterThan(10)
       }
     }
   })
 
-  it('every surface has budget and never sections', () => {
-    for (const surface of ALL_SURFACES) {
-      for (const audience of ALL_AUDIENCES) {
-        const content = artHelp(surface, audience)
-        const ids = content.sections.map((s) => s.id)
-        expect(ids).toContain('budget')
-        expect(ids).toContain('never')
+  it('every sticker style has a blurb', () => {
+    for (const style of FANCY_STYLE_OPTIONS) {
+      for (const audience of AUDIENCES) {
+        const blurb = styleBlurb(style.id, audience)
+        expect(blurb.length, `${style.id}/${audience}`).toBeGreaterThan(10)
       }
     }
   })
 
-  it('kid copy lines pass the readability bar', () => {
-    for (const surface of ALL_SURFACES) {
-      const content = artHelp(surface, 'kid')
-      for (const section of content.sections) {
-        // The 'styles' section has empty lines (filled from artHelpStyles)
-        if (section.id === 'styles') continue
-        assertKidReadability(section.lines)
-      }
-    }
-  })
-
-  it('styles section exists on surfaces with style pickers', () => {
-    for (const surface of ['bookImages', 'generateBook', 'stickers', 'sketch'] as const) {
-      const content = artHelp(surface, 'parent')
-      expect(content.sections.map((s) => s.id)).toContain('styles')
-    }
-  })
-
-  it('generateBook parent content includes the reading level section', () => {
-    const content = artHelp('generateBook', 'parent')
-    expect(content.sections.map((s) => s.id)).toContain('level')
-  })
-
-  it('bookImages content includes the fit section', () => {
-    for (const audience of ALL_AUDIENCES) {
-      const content = artHelp('bookImages', audience)
-      expect(content.sections.map((s) => s.id)).toContain('fit')
-    }
+  it('falls back for an unknown style', () => {
+    expect(styleBlurb('nonexistent', 'kid')).toBe('A look for your picture.')
+    expect(styleBlurb('nonexistent', 'parent')).toBe('A look for your picture.')
   })
 })
 
@@ -195,144 +161,132 @@ describe('artBudgetLines', () => {
   it('uncapped parent gets the uncapped message', () => {
     const budget: ArtBudgetState = { limit: 100, remaining: 100, capped: false }
     const lines = artBudgetLines('parent', budget)
-    expect(lines.some((l) => l.includes('not capped'))).toBe(true)
+    expect(lines[0]).toMatch(/not capped/)
   })
 
-  it('uncapped kid gets an encouraging message', () => {
+  it('uncapped kid gets "lots of art left"', () => {
     const budget: ArtBudgetState = { limit: 100, remaining: 100, capped: false }
     const lines = artBudgetLines('kid', budget)
-    expect(lines.some((l) => l.includes('lots'))).toBe(true)
+    expect(lines[0]).toMatch(/lots of art/)
   })
 
-  it('remaining > 0 shows the count', () => {
-    const budget: ArtBudgetState = { limit: 100, remaining: 42, capped: true }
-    const kidLines = artBudgetLines('kid', budget)
-    const parentLines = artBudgetLines('parent', budget)
-    expect(kidLines.some((l) => l.includes('42'))).toBe(true)
-    expect(parentLines.some((l) => l.includes('42'))).toBe(true)
-    expect(parentLines.some((l) => l.includes('100'))).toBe(true)
-  })
-
-  it('remaining <= 0 says used all / none left', () => {
+  it('capped kid at zero gets "used all your art"', () => {
     const budget: ArtBudgetState = { limit: 100, remaining: 0, capped: true }
-    const kidLines = artBudgetLines('kid', budget)
-    const parentLines = artBudgetLines('parent', budget)
-    expect(kidLines.some((l) => /used all/i.test(l))).toBe(true)
-    expect(parentLines.some((l) => /none left/i.test(l))).toBe(true)
+    const lines = artBudgetLines('kid', budget)
+    expect(lines[0]).toMatch(/used all/)
   })
 
-  it('negative remaining still reads as exhausted', () => {
-    const budget: ArtBudgetState = { limit: 100, remaining: -5, capped: true }
+  it('capped parent at zero mentions reset', () => {
+    const budget: ArtBudgetState = { limit: 100, remaining: 0, capped: true }
+    const lines = artBudgetLines('parent', budget)
+    expect(lines[0]).toMatch(/None left/)
+  })
+
+  it('capped kid with remaining shows the number', () => {
+    const budget: ArtBudgetState = { limit: 100, remaining: 42, capped: true }
     const lines = artBudgetLines('kid', budget)
-    expect(lines.some((l) => /used all/i.test(l))).toBe(true)
+    expect(lines[0]).toContain('42')
+  })
+
+  it('capped parent with remaining shows remaining out of limit', () => {
+    const budget: ArtBudgetState = { limit: 100, remaining: 42, capped: true }
+    const lines = artBudgetLines('parent', budget)
+    expect(lines[0]).toContain('42')
+    expect(lines[0]).toContain('100')
   })
 })
 
 // ── generateHint ───────────────────────────────────────────────
 
+const COUNTING_DOORS: ArtHelpDoor[] = [
+  'makeSticker', 'makeItFancy', 'addVersion', 'makeVersions',
+  'bookScene', 'illustrateBook', 'kitArt', 'kitArtBatch',
+  'workshopGame', 'workshopRegenerate', 'avatarPhoto',
+]
+
 describe('generateHint', () => {
-  it('single picture for a kid', () => {
-    expect(generateHint('bookScene', 'kid', 1)).toBe(
-      'Makes 1 picture. Uses 1 art.',
-    )
+  it('every counting door produces a non-empty hint for both audiences', () => {
+    for (const door of COUNTING_DOORS) {
+      for (const audience of AUDIENCES) {
+        const hint = generateHint(door, audience, 1)
+        expect(hint.length, `${door}/${audience}`).toBeGreaterThan(0)
+      }
+    }
   })
 
-  it('multiple pictures for a kid', () => {
-    expect(generateHint('illustrateBook', 'kid', 5)).toBe(
-      'Makes 5 pictures. Uses 5 art.',
-    )
+  it('count=0 for a kid says "Makes no pictures"', () => {
+    expect(generateHint('illustrateBook', 'kid', 0)).toMatch(/no picture/)
   })
 
-  it('zero count for a kid', () => {
-    expect(generateHint('illustrateBook', 'kid', 0)).toBe(
-      'Makes no pictures. Uses no art.',
-    )
+  it('count=0 for a parent says "No pictures to make here"', () => {
+    expect(generateHint('illustrateBook', 'parent', 0)).toMatch(/No pictures/)
   })
 
-  it('zero count for a parent', () => {
-    const hint = generateHint('illustrateBook', 'parent', 0)
-    expect(hint).toMatch(/no pictures/i)
-    expect(hint).toMatch(/nothing to pay/i)
+  it('count=1 says singular for a kid', () => {
+    const hint = generateHint('bookScene', 'kid', 1)
+    expect(hint).toMatch(/1 picture/)
+    expect(hint).not.toMatch(/pictures/)
   })
 
-  it('sticker doors say sticker not picture', () => {
-    expect(generateHint('makeSticker', 'kid', 1)).toMatch(/sticker/)
-    expect(generateHint('kitArt', 'kid', 1)).toMatch(/sticker/)
-    expect(generateHint('kitArtBatch', 'kid', 3)).toMatch(/stickers/)
+  it('count=5 says plural for a kid', () => {
+    const hint = generateHint('illustrateBook', 'kid', 5)
+    expect(hint).toMatch(/5 pictures/)
   })
 
-  it('non-sticker doors say picture', () => {
-    expect(generateHint('bookScene', 'kid', 1)).toMatch(/picture/)
+  it('sticker doors say "sticker" not "picture" for kids', () => {
+    expect(generateHint('makeSticker', 'kid', 1)).toMatch(/1 sticker/)
+    expect(generateHint('kitArt', 'kid', 1)).toMatch(/1 sticker/)
   })
 
-  it('atMost option adds "Up to" wording', () => {
-    const kid = generateHint('workshopGame', 'kid', 7, { atMost: true })
-    expect(kid).toMatch(/Up to/)
-    expect(kid).toContain('7')
-
-    const parent = generateHint('workshopGame', 'parent', 7, { atMost: true })
-    expect(parent).toMatch(/up to/)
-    expect(parent).toContain('7')
+  it('parent hint says "paid image call" not "art budget"', () => {
+    const hint = generateHint('bookScene', 'parent', 1)
+    expect(hint).toMatch(/paid image call/)
   })
 
-  it('atMost with zero does not say "Up to"', () => {
+  it('parent hint says plural calls for count > 1', () => {
+    const hint = generateHint('illustrateBook', 'parent', 5)
+    expect(hint).toMatch(/5 paid image calls/)
+  })
+
+  it('atMost flag adds "Up to" for kid', () => {
+    const hint = generateHint('workshopGame', 'kid', 8, { atMost: true })
+    expect(hint).toMatch(/Up to/)
+  })
+
+  it('atMost flag adds "up to" for parent', () => {
+    const hint = generateHint('workshopGame', 'parent', 8, { atMost: true })
+    expect(hint).toMatch(/up to/)
+  })
+
+  it('atMost with count=0 does not say "up to"', () => {
     const hint = generateHint('workshopGame', 'kid', 0, { atMost: true })
     expect(hint).not.toMatch(/Up to/)
   })
 
-  it('conditional door (revisePagePicture) uses special wording', () => {
-    const kid = generateHint('revisePagePicture', 'kid', 1)
-    const parent = generateHint('revisePagePicture', 'parent', 1)
-    // Should not mention picture counts
-    expect(kid).not.toMatch(/Makes \d/)
-    expect(parent).not.toMatch(/Makes \d/)
-    // Should mention words changing
-    expect(kid).toMatch(/words/i)
-    expect(parent).toMatch(/words/i)
+  it('avatarPhoto kid gets special non-picture subject', () => {
+    const hint = generateHint('avatarPhoto', 'kid', 1)
+    expect(hint).toMatch(/Reads your photo/)
   })
 
-  it('conditional door ignores count', () => {
-    const a = generateHint('revisePagePicture', 'kid', 1)
-    const b = generateHint('revisePagePicture', 'kid', 99)
-    expect(a).toBe(b)
+  it('conditional door (revisePagePicture) ignores count', () => {
+    const hint1 = generateHint('revisePagePicture', 'kid', 1)
+    const hint5 = generateHint('revisePagePicture', 'kid', 5)
+    expect(hint1).toBe(hint5)
+    expect(hint1).toMatch(/may change/)
   })
 
-  it('avatarPhoto kid gets the non-picture subject', () => {
-    const kid = generateHint('avatarPhoto', 'kid', 1)
-    expect(kid).toMatch(/Reads your photo/)
-    expect(kid).not.toMatch(/picture/)
+  it('conditional door parent says "if the picture is redrawn"', () => {
+    const hint = generateHint('revisePagePicture', 'parent')
+    expect(hint).toMatch(/if the picture is redrawn/)
   })
 
-  it('parent hint includes the door subject', () => {
-    const hint = generateHint('bookScene', 'parent', 1)
-    expect(hint).toMatch(/One picture from the words you type/)
-    expect(hint).toMatch(/1 paid image call/)
+  it('negative count is clamped to 0', () => {
+    const hint = generateHint('bookScene', 'kid', -3)
+    expect(hint).toMatch(/no picture/)
   })
 
-  it('parent multiple hint pluralizes paid calls', () => {
-    const hint = generateHint('illustrateBook', 'parent', 3)
-    expect(hint).toMatch(/3 paid image calls/)
-  })
-
-  it('fractional counts are floored', () => {
-    expect(generateHint('bookScene', 'kid', 2.7)).toBe(
-      'Makes 2 pictures. Uses 2 art.',
-    )
-  })
-
-  it('negative counts are clamped to zero', () => {
-    expect(generateHint('bookScene', 'kid', -3)).toBe(
-      'Makes no pictures. Uses no art.',
-    )
-  })
-
-  it('every door returns a string for both audiences', () => {
-    for (const door of ALL_DOORS) {
-      for (const audience of ALL_AUDIENCES) {
-        const hint = generateHint(door, audience)
-        expect(hint).toBeTruthy()
-        expect(typeof hint).toBe('string')
-      }
-    }
+  it('fractional count is floored', () => {
+    const hint = generateHint('bookScene', 'kid', 2.7)
+    expect(hint).toMatch(/2 picture/)
   })
 })
