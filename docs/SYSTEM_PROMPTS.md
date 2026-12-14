@@ -46,6 +46,7 @@ src/core/ai/useAI.ts              functions/src/ai/
                                       conundrum  → handleConundrum
                                       weeklyFocus → handleWeeklyFocus
                                       scan       → handleScan
+                                      pageCheck  → handlePageCheck
                                       shellyChat → handleShellyChat
                                       foundationsReview → handleFoundationsReview
                                       chapterQuestions → handleChapterQuestions
@@ -94,6 +95,7 @@ src/core/ai/useAI.ts              functions/src/ai/
 | `generateCompliancePack` | records/generateCompliancePack.ts | onCall — compliance evidence zip archive (FEAT-126; non-AI, listed for completeness) |
 | `sweepCompliancePacks` | records/generateCompliancePack.ts | onSchedule (daily 04:00 CT) — 24 h retention sweep for generated packs (non-AI) |
 | `submitCatalogOrder` | business/submitCatalogOrder.ts | onRequest — the public catalog order endpoint (FEAT-89; the only unauthenticated HTTP function; non-AI) |
+| `blockMuncherAsk` | blockMuncherAsk/callable.ts | onCall — Block Muncher "Ask for a change": email-auth caller files a request as a GitHub issue via a GitHub App installation token; off unless config + `BLOCK_MUNCHER_APP_PRIVATE_KEY` exist (non-AI; see `docs/BLOCK_MUNCHER_ASK.md`) |
 
 ---
 
@@ -117,6 +119,7 @@ Since FEAT-58 the model strings live in one table — `functions/src/ai/models.t
 | `conundrum` | `claude-sonnet-5` | Weekly conundrum generation |
 | `weeklyFocus` | `claude-sonnet-5` | Unified weekly focus + conundrum |
 | `scan` | `claude-sonnet-5` | Curriculum photo analysis (vision) |
+| `pageCheck` | `claude-sonnet-5` | Before-work page check (vision, prospective — a distinct task so an old dispatcher rejects it and no progress is written; reads `scan`'s context slices, resolves its model via `modelForTask("plan")`) |
 | `shellyChat` | `claude-sonnet-5` | Parent AI assistant (family context) |
 | `foundationsReview` | `claude-sonnet-5` | Foundations Review Chat — subject-scoped concept-state review (FEAT-51) |
 | `chapterQuestions` | `claude-sonnet-5` | Chapter book discussion question generation |

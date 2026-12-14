@@ -12,20 +12,20 @@ Homeschool management app for the Barnes family: Shelly (parent, fibromyalgia), 
 
 **Tech:** React + TypeScript + Vite, Firebase (Auth/Firestore/Storage/Functions/Hosting), MUI, Claude + OpenAI image stack.
 
-**Scale (historical snapshot at 12ad312b1586437979a6a46cf9d91eb0288aa74b, 2026-09-28):**
+**Scale (snapshot at 8a658ddf0f8ca1d63884ba1c5f8660bed1bab960, 2026-12-14):**
 | Metric | Value |
 | --- | ---: |
-| TypeScript lines (src and functions/src) | 382731 |
-| Commits reachable from pinned revision | 3783 |
-| Test source files in those roots | 724 |
-| Unique CURRENT Markdown documents | 74 |
-| CURRENT documents last touched more than 30 days earlier | 42 |
+| TypeScript lines (src and functions/src) | 532314 |
+| Commits reachable from pinned revision | 4288 |
+| Test source files in those roots | 914 |
+| Unique CURRENT Markdown documents | 82 |
+| CURRENT documents last touched more than 30 days earlier | 77 |
 
-Derived by `node scripts/health-census.mjs --rev=12ad312b1586437979a6a46cf9d91eb0288aa74b --as-of=2026-09-28`. See HEALTH_REPORT.md for counting scope and limitations.
+Derived by `node scripts/health-census.mjs --rev=8a658ddf0f8ca1d63884ba1c5f8660bed1bab960 --as-of=2026-12-14`. See HEALTH_REPORT.md for counting scope and limitations.
 
 ## Navigation
-**Parent:** Today, Plan My Week, Curriculum, Review (Week · Month tabs, replacing the former standalone Weekly Review nav entry and absorbing the Progress tab's former Monthly Books tab — `ProgressPage`'s `?tab=monthly-books` now redirects to Review's Month view), Progress (**Foundations** · Learning Map · Curriculum · Skill Snapshot · Word Wall — Foundations is index 0, absorbing the former Learning Profile tab with dispositions as a section, FEAT-65), Records, Books, **Watch Library** (FEAT-132 — its own top-level parent entry at `/watch`, moved out of Settings), **Barnes Bros**, Game Workshop, Dad Lab, Settings, Ask AI  
-**Kid:** Today, Knowledge Mine, My Books, **Books About Me**, **My Hero** (Hero Hub), **Barnes Bros**, Game Workshop, Dad Lab
+**Parent:** Today, Plan My Week, Curriculum, Review (Week · Month tabs, replacing the former standalone Weekly Review nav entry and absorbing the Progress tab's former Monthly Books tab — `ProgressPage`'s `?tab=monthly-books` now redirects to Review's Month view), Progress (**Foundations** · Learning Map · Curriculum · Skill Snapshot · Word Wall — Foundations is index 0, absorbing the former Learning Profile tab with dispositions as a section, FEAT-65), Records, Books, **Stonebridge** (the village at `/stonebridge`), **Watch Library** (FEAT-132 — its own top-level parent entry at `/watch`, moved out of Settings), **Barnes Bros**, Game Workshop, **Build Studio** (LOCAL-BUILD-001 — shown only when the selected child's opt-in is on), Dad Lab, Settings, Ask AI  
+**Kid:** Today, **Build Studio** (opt-in only), Knowledge Mine, My Books, **Books About Me**, **My Hero** (Hero Hub), **Stonebridge**, **Barnes Bros**, Game Workshop, Dad Lab
 
 ---
 
@@ -549,7 +549,7 @@ invariant); the **client** keeps them in view instead, so a proposal that races 
 | `src/features/avatar/BrothersVoxelScene.tsx` | Side-by-side brothers scene |
 | `src/features/avatar/AccessoriesPanel.tsx` | Accessories system UI + slot conflicts |
 | `src/features/avatar/armorGate.ts` | Forge tier gate logic + phantom piece fix |
-| `functions/src/ai/tasks/index.ts` | Chat task registry (22 task types) |
+| `functions/src/ai/tasks/index.ts` | Chat task registry (23 task types) |
 
 ---
 
