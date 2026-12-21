@@ -46,6 +46,7 @@ src/core/ai/useAI.ts              functions/src/ai/
                                       conundrum  → handleConundrum
                                       weeklyFocus → handleWeeklyFocus
                                       scan       → handleScan
+                                      pageCheck  → handlePageCheck
                                       shellyChat → handleShellyChat
                                       foundationsReview → handleFoundationsReview
                                       chapterQuestions → handleChapterQuestions
@@ -94,6 +95,7 @@ src/core/ai/useAI.ts              functions/src/ai/
 | `generateCompliancePack` | records/generateCompliancePack.ts | onCall — compliance evidence zip archive (FEAT-126; non-AI, listed for completeness) |
 | `sweepCompliancePacks` | records/generateCompliancePack.ts | onSchedule (daily 04:00 CT) — 24 h retention sweep for generated packs (non-AI) |
 | `submitCatalogOrder` | business/submitCatalogOrder.ts | onRequest — the public catalog order endpoint (FEAT-89; the only unauthenticated HTTP function; non-AI) |
+| `blockMuncherAsk` | blockMuncherAsk/callable.ts | onCall — Block Muncher "Ask for a change" (FEAT-249): signed-in email user only; files a confirmed child request as an issue through a repository-scoped GitHub App. Off unless both its config and `BLOCK_MUNCHER_APP_PRIVATE_KEY` exist (non-AI; see `docs/BLOCK_MUNCHER_ASK.md`) |
 
 ---
 
@@ -117,6 +119,7 @@ Since FEAT-58 the model strings live in one table — `functions/src/ai/models.t
 | `conundrum` | `claude-sonnet-5` | Weekly conundrum generation |
 | `weeklyFocus` | `claude-sonnet-5` | Unified weekly focus + conundrum |
 | `scan` | `claude-sonnet-5` | Curriculum photo analysis (vision) |
+| `pageCheck` | `claude-sonnet-5` | Before-work page check (vision, prospective) — asks `modelForTask("plan")` so no row in `models.ts` changes; `low` effort, `maxTokens` 1024 |
 | `shellyChat` | `claude-sonnet-5` | Parent AI assistant (family context) |
 | `foundationsReview` | `claude-sonnet-5` | Foundations Review Chat — subject-scoped concept-state review (FEAT-51) |
 | `chapterQuestions` | `claude-sonnet-5` | Chapter book discussion question generation |
@@ -191,6 +194,7 @@ Since FEAT-58 the model strings live in one table — `functions/src/ai/models.t
 | `analyzeWorkbook` | charter, childProfile |
 | `analyzePatterns` | childProfile |
 | `scan` | charter, childProfile, recentEval, recentHistoryByDomain, skillSnapshot, activityConfigs |
+| `pageCheck` | the same slices as `scan` (`buildContextForTask("scan", …)`, reused unchanged — no `learnerModel`) |
 | `chapterQuestions` | _(self-loading)_ chapter book content + child profile |
 | `bookLookup` | _(self-loading)_ CHARTER_PREAMBLE + raw title + optional child name/age |
 | `lessonVideo` | _(self-loading)_ CHARTER_PREAMBLE + child profile (age + motivators + interests) |
@@ -419,6 +423,10 @@ page at a time, in response to TTS-read-aloud listener feedback.
 - Compares against child's skill snapshot for level alignment
 - Outputs JSON with `pageType`, `subject`, `specificTopic`, `skillsTargeted[]`, `estimatedDifficulty`, `recommendation` (do/skip/quick-review/modify), `estimatedMinutes`, `teacherNotes`
 - Notes neurodivergent-friendly concerns (dense text, too many problems)
+
+### `pageCheck` (tasks/pageCheck.ts)
+
+The before-work page check — **prospective**: a photo of a page the student has NOT done yet, asking whether it looks about right for them today. A distinct task name rather than a `scan` payload flag, so an older dispatcher rejects it (`invalid-argument`, writing nothing) instead of running it as an ordinary scan, and the dispatcher excludes it from the workbook `activityConfigs` backfill by name (`prospectiveCheck.ts` `isPageCheckTask`). The handler reads no purpose field and always builds `buildProspectiveCheckPrompt` (from `tasks/scan.ts`); the only write is its own `aiUsage` row. Client caller: `TaskType.PageCheck` from Today.
 
 ### `shellyChat` (tasks/shellyChat.ts)
 
