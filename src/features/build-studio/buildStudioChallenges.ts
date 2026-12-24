@@ -35,6 +35,7 @@
 
 import {
   normalizeChallengeAttempt,
+  type BuildStudioChallengeAttempt,
   type BuildStudioChallengeSubject,
 } from '../../core/types/buildStudio'
 import { SubjectBucket } from '../../core/types/enums'
@@ -157,8 +158,8 @@ export const BUILD_CHALLENGES: readonly BuildChallenge[] = [
         opt('more-than-ten', 'More than ten'),
       ],
     },
-    parentIdea: 'Making ten and doubles. Ask how the two scores make ten.',
-    followUp: 'How do your two apple scores make ten?',
+    parentIdea: 'Making ten and doubles. Notice how they connect the points for one apple to the total for two.',
+    followUp: 'Can you show me what happens to the score when you catch an apple?',
   },
   {
     id: 'fifty-points-in-a-round',
@@ -476,6 +477,18 @@ export function challengeSpeech(challenge: BuildChallenge): string {
   return `${challenge.goal} ${challenge.question}`
 }
 
+function parentFollowUp(challenge: BuildChallenge, attempt: BuildStudioChallengeAttempt): string {
+  if (attempt.projectId !== BUILD_STUDIO_PROJECT_ID || challenge.id !== 'ten-with-two-apples') {
+    return challenge.followUp
+  }
+
+  // “Matched” refers to the child's guess. The save contains no observed score.
+  if (!attempt.playRequest) return 'What made you pick that guess?'
+  if (attempt.reportedOutcome?.result === 'different') return 'What surprised you about the score?'
+  if (attempt.reportedOutcome?.result === 'matched') return 'Can you show me how you checked your guess?'
+  return challenge.followUp
+}
+
 /**
  * The compact line a PARENT sees on an exact version row, or `null`.
  *
@@ -529,7 +542,7 @@ export function describeAttemptForParent(version: {
   }
   return {
     summary: parts.join(' '),
-    followUp: current ? challenge.followUp : null,
+    followUp: current ? parentFollowUp(challenge, attempt) : null,
   }
 }
 
