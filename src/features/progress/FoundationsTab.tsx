@@ -42,6 +42,8 @@ import type {
 import { applyAndWriteReviewAction } from '../foundations-review/writeReviewAction'
 import DispositionProfile from './DispositionProfile'
 import FoundationsDiagPanel from './FoundationsDiagPanel'
+import RefreshSuggestion from './RefreshSuggestion'
+import { useSynthesisSnapshot } from './learnerSynthesisRequest'
 import {
   BOOTSTRAP_FAILED_LINE,
   REPROJECTION_FAILED_LINE,
@@ -155,15 +157,15 @@ interface StaleSignal {
  * the change-feed (with loop-confirmations, G3), routed open questions, and the
  * disposition narrative as a final section.
  *
- * **FEAT-66 makes it a write surface too** — but only for the one deliberate human
+ * **FEAT-66 makes it a write surface too** — for the deliberate human
  * override the model already honours: tapping a concept lets the parent record
  * what they have seen, which is written as an ordinary `attestation` through the
  * *same* projector + writer the Foundations Review Chat uses. Every write is
- * propose → confirm → write; nothing writes on a single tap. It also surfaces and
+ * propose → confirm → write for evidence changes. It also surfaces and
  * resolves FEAT-76's `needsReconcile` flag — a guided eval that disagreed with a
  * parent's word no longer sits invisible in the data.
  *
- * Everything else stays read-only, and the terrain redraws from the
+ * Parents can explicitly refresh a marked suggestion. The terrain redraws from the
  * `useLearnerModel` snapshot after a write — never from local optimistic state.
  *
  * Every string passes the §14 display rules: no band numbers, no working-level
@@ -181,8 +183,10 @@ export default function FoundationsTab() {
   const { canEdit, profile } = useProfile()
   // UX-425: this page no longer chooses or adds a child — it reads the active
   // one. The shell's chip is the one control that changes it.
-  const { activeChild, activeChildId } = useActiveChild()
-  const { model, loading } = useLearnerModel(familyId, activeChildId)
+  const { activeChild, activeChildId, isLoading, loadFailed, childrenFamilyId } = useActiveChild()
+  const { model, loading, loadFailed: modelFailed } = useLearnerModel(familyId, activeChildId)
+  const readFailed = modelFailed || (model && model.childId !== activeChildId)
+  useSynthesisSnapshot(familyId, loading || readFailed ? null : model)
   // UX-286 — the model's ONE non-diagnostic door into existence. Create-only:
   // it fires when the snapshot has resolved and the document is absent, once per
   // child, for a profile that may write. Writes `learnerModels` only.
@@ -191,7 +195,9 @@ export default function FoundationsTab() {
     failed: bootstrapFailed,
     reprojectFailed,
     retry: retryBootstrap,
-  } = useFoundationsBootstrap({ familyId, childId: activeChildId, canEdit, model, loading })
+  } = useFoundationsBootstrap({
+    familyId, childId: activeChildId, canEdit, model, loading: loading || Boolean(readFailed),
+  })
   const [scope, setScope] = useState<DrawerScope | null>(null)
   /** The next lifetime id. A ref, so two taps in one tick cannot share one. */
   const lifetimeRef = useRef(0)
@@ -295,7 +301,7 @@ export default function FoundationsTab() {
   }
 
   /**
-   * Write one confirmed override. The only write on this tab, and it reaches
+   * Write one confirmed override. This reaches
    * Firestore exclusively through the shared `writeReviewAction` merge — no second
    * write path, no `skillSnapshots` touch, `learnerModels` only.
    *
@@ -526,14 +532,23 @@ export default function FoundationsTab() {
         </Alert>
       )}
 
-      {!loading && !bootstrapping && !bootstrapFailed &&
+      {!loading && readFailed && (
+        <Alert severity="warning">Couldn’t load foundations. Please reopen this tab to try again.</Alert>
+      )}
+
+      {!loading && !readFailed && !bootstrapping && !bootstrapFailed &&
         (!model || model.status === 'no-data') && (
           <EmptyFoundations childName={childName} canEdit={canEdit} />
         )}
 
-      {!loading && model && model.status !== 'no-data' && (
+      {!loading && !readFailed && model && model.status !== 'no-data' && (
         <FoundationsBody
           model={model}
+          refreshFamilyId={
+            scopeSettled && canEdit && !isLoading && !loadFailed &&
+            childrenFamilyId === familyId && activeChild?.id === activeChildId
+              ? familyId : undefined
+          }
           childName={childName}
           canOpenFocusEvidence={scopeSettled && canEdit}
           onOpenConcept={handleOpenConcept}
@@ -596,12 +611,14 @@ function EmptyFoundations({
 }
 
 function FoundationsBody({
+  refreshFamilyId,
   model,
   childName,
   canOpenFocusEvidence,
   onOpenConcept,
   onOpenFocusEvidence,
 }: {
+  refreshFamilyId?: string
   model: LearnerModel
   childName: string
   /** Parent capability AND a settled same-child scope — never one alone. */
@@ -653,22 +670,20 @@ function FoundationsBody({
   return (
     <Stack spacing={2} sx={{ mt: 2 }}>
       {/* 1 — This week's foundation focus (whatMattersNext[0]). */}
-      <SectionCard title="This week's foundation focus">
+      <SectionCard title={stale && moves.length ? 'Previous foundation focus' : "This week's foundation focus"}>
         {moves.length > 0 ? (
-          <Box>
+          <Box sx={{ overflowWrap: 'anywhere' }}>
+            {stale && (
+              <Typography variant="body2" sx={{ mb: 0.5 }}>
+                {SYNTHESIS_STALE_NOTICE}
+              </Typography>
+            )}
             <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
               {moves[0].kidName}
             </Typography>
             <Typography variant="body2" color="text.secondary">
               {scrubDisplayJargon(moves[0].why)}
             </Typography>
-            {/* Qualified next to the prose it qualifies, and again beside the
-                full list below, so neither copy reads as current on its own. */}
-            {stale && (
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                {SYNTHESIS_STALE_NOTICE}
-              </Typography>
-            )}
             {canOpenFocusEvidence &&
               (focusConcept ? (
                 <Button
@@ -695,6 +710,9 @@ function FoundationsBody({
                   {FOCUS_EVIDENCE_UNAVAILABLE}
                 </Typography>
               ))}
+            {stale && refreshFamilyId && (
+              <RefreshSuggestion familyId={refreshFamilyId} model={model} />
+            )}
           </Box>
         ) : (
           <Typography variant="body2" color="text.secondary">
@@ -770,14 +788,14 @@ function FoundationsBody({
 
       {/* 3 — What matters next (full 1–3 moves). */}
       {moves.length > 0 && (
-        <SectionCard title="What matters next">
+        <SectionCard title={stale ? 'Previous suggestions' : 'What matters next'}>
           {/* Same saved prose, so the same qualification. */}
           {stale && (
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
               {SYNTHESIS_STALE_NOTICE}
             </Typography>
           )}
-          <List dense disablePadding>
+          <List dense disablePadding sx={{ overflowWrap: 'anywhere' }}>
             {moves.map((m, i) => (
               <ListItem key={`${m.conceptId}_${i}`} disableGutters alignItems="flex-start">
                 <ListItemText

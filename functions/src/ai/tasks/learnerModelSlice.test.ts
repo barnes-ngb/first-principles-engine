@@ -47,6 +47,18 @@ describe("buildLearnerModelSlice", () => {
     expect(slice).toContain("[quest]");
   });
 
+  it.each(["2026-07-05T00:00:00Z", "2025-01-01", "2027-01-01"])(
+    "drops only the recommendation for a truthy marker %s",
+    (synthesisStaleAt) => {
+      const stale = buildLearnerModelSlice({ ...MODEL, synthesisStaleAt });
+      expect(stale).toBe(buildLearnerModelSlice({ ...MODEL, synthesis: undefined }));
+      expect(stale).not.toMatch(/What matters next|next unlock|\[quest\]/);
+      expect(stale).toContain("covered in fastPhonics, not yet verified");
+      expect(stale).toContain("Scribe by default");
+      expect(buildLearnerModelSlice({ ...MODEL, synthesisStaleAt: null })).toBe(slice);
+    },
+  );
+
   it("instructs grounding + names the reading/math-only coverage limit", () => {
     expect(slice.toLowerCase()).toContain("ground");
     expect(slice.toLowerCase()).toContain("science");

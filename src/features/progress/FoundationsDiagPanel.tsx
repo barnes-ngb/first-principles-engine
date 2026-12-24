@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { doc, getDoc, getDocs, query, where } from 'firebase/firestore'
-import { getFunctions, httpsCallable } from 'firebase/functions'
+import { requestSynthesis } from './learnerSynthesisRequest'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
@@ -14,7 +14,6 @@ import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 
 import { useFamilyId } from '../../core/auth/useAuth'
-import { app } from '../../core/firebase/firebase'
 import { useChildren } from '../../core/hooks/useChildren'
 import { useProfile } from '../../core/profile/useProfile'
 import {
@@ -32,13 +31,6 @@ import type {
   LearnerModel,
 } from '../../core/types/learnerModel'
 import { projectedThroughSummary } from '../../core/foundations/projectedThroughSummary'
-import type { LearnerSynthesis } from '../../core/types/learnerModel'
-
-const functions = getFunctions(app)
-const synthesizeFn = httpsCallable<
-  { familyId: string; childId: string },
-  { success: boolean; status: string; detail?: string; synthesis?: LearnerSynthesis }
->(functions, 'generateLearnerSynthesisNow')
 
 /** Display order + colors for the four state groups. */
 const STATE_GROUPS: Array<{ state: ConceptStateKind; label: string; color: string }> = [
@@ -194,10 +186,9 @@ export default function FoundationsDiagPanel() {
     [familyId],
   )
 
-  // Run the Sonnet synthesis beat (FEAT-57) for one child and fold the returned
-  // judgment layer into the previewed model. Reads the stored model server-side;
-  // writes only `learnerModels`.
-  const synthesizeChild = useCallback(async (childId: string) => {
+  // Share the paid lock with the parent views. Re-read the stored document
+  // for this diagnostic preview instead of clearing its marker locally.
+  const synthesizeChild = useCallback(async (childId: string, source: LearnerModel) => {
     setByChild((prev) => ({
       ...prev,
       [childId]: {
@@ -208,21 +199,25 @@ export default function FoundationsDiagPanel() {
       },
     }))
     try {
-      const res = await synthesizeFn({ familyId, childId })
-      const synthesis = res.data.synthesis
+      const result = await requestSynthesis({ familyId, childId }, source)
+      const updated = result?.status === 'written'
+        ? await getDoc(doc(learnerModelsCollection(familyId), childId))
+        : null
       setByChild((prev) => {
-        const model = prev[childId]?.model
+        const model = updated ? updated.data() : prev[childId]?.model
         return {
           ...prev,
           [childId]: {
             loading: false,
             synthesizing: false,
-            model: model && synthesis ? { ...model, synthesis, synthesisStaleAt: null } : model ?? null,
-            error: synthesis
-              ? null
-              : `Synthesis returned no result (status: ${res.data.status})${
-                  res.data.detail ? ` — ${res.data.detail}` : ''
-                }.`,
+            model: model ?? null,
+            error: !result
+              ? 'A refresh is already in progress.'
+              : updated
+                ? null
+                : `Synthesis returned no result (status: ${result.status})${
+                    result.detail ? ` — ${result.detail}` : ''
+                  }.`,
           },
         }
       })
@@ -371,7 +366,7 @@ export default function FoundationsDiagPanel() {
                     variant="outlined"
                     color="secondary"
                     disabled={state?.synthesizing || !state?.model}
-                    onClick={() => synthesizeChild(child.id)}
+                    onClick={() => state?.model && synthesizeChild(child.id, state.model)}
                   >
                     {state?.synthesizing ? 'Synthesizing…' : 'Generate synthesis (AI)'}
                   </Button>
@@ -541,7 +536,7 @@ function SynthesisPreview({ model }: { model: LearnerModel }) {
       {synthesis.whatMattersNext.length > 0 && (
         <>
           <Typography variant="caption" sx={{ fontWeight: 700 }}>
-            What matters next
+            {stale ? 'Previous suggestions' : 'What matters next'}
           </Typography>
           <Divider />
           <List dense disablePadding>

@@ -85,7 +85,19 @@ vi.mock('../../core/firebase/firestore', () => ({
   learnerModelsCollection: vi.fn(() => ({})),
 }))
 
+const mockGenerate = vi.fn()
+vi.mock('../../core/firebase/firebase', () => ({ app: {} }))
+vi.mock('firebase/functions', () => ({
+  getFunctions: () => ({}),
+  httpsCallable: (_functions: unknown, name: string) => (args: unknown) => mockGenerate(name, args),
+}))
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => vi.fn(),
+  useSearchParams: () => [new URLSearchParams()],
+}))
+
 import FoundationsTab from './FoundationsTab'
+import FoundationsFocusLine from '../planner-chat/FoundationsFocusLine'
 import {
   conceptDecisionBasis,
   DECISION_STALE_NOTICE,
@@ -170,6 +182,7 @@ beforeEach(() => {
     activeChild: { id: 'c1', name: 'Lincoln' },
     activeChildId: 'c1',
     children: [{ id: 'c1', name: 'Lincoln' }],
+    childrenFamilyId: 'fam-1',
     setActiveChildId: vi.fn(),
     isChildProfile: false,
     isLoading: false,
@@ -1018,6 +1031,155 @@ function focusModel(): LearnerModel {
   }
   return m
 }
+
+describe('parent refresh of a marked suggestion', () => {
+  const stale = () => ({ ...focusModel(), synthesisStaleAt: '2026-07-12' })
+  const refresh = () => screen.getByRole('button', { name: 'Refresh suggestion' })
+
+  beforeEach(() => {
+    mockGenerate.mockReset()
+    mockUseLearnerModel.mockReturnValue({ loading: false, model: stale() })
+  })
+
+  it('warns before each historical reason and only a snapshot clears both warnings', async () => {
+    mockGenerate.mockResolvedValue({ data: { status: 'written', synthesis: focusModel().synthesis } })
+    const { rerender } = render(<FoundationsTab />)
+    expect(screen.getByText('Previous foundation focus')).toBeInTheDocument()
+    expect(screen.getByText('Previous suggestions')).toBeInTheDocument()
+    expect(screen.queryByText("This week's foundation focus")).toBeNull()
+    const reasons = screen.getAllByText(/next unlock in reading/)
+    const notices = screen.getAllByText(SYNTHESIS_STALE_NOTICE)
+    expect(reasons).toHaveLength(2)
+    for (const [i, reason] of reasons.entries()) {
+      expect(notices[i].compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    expect(mockGenerate).not.toHaveBeenCalled()
+    fireEvent.click(refresh())
+    await screen.findByText(/Waiting for the updated suggestion/)
+    expect(refresh()).toBeDisabled()
+    expect(screen.getAllByText(SYNTHESIS_STALE_NOTICE)).toHaveLength(2)
+    expect(mockGenerate).toHaveBeenCalledWith('generateLearnerSynthesisNow', { familyId: 'fam-1', childId: 'c1' })
+    expect(screen.getByRole('button', { name: FOCUS_EVIDENCE_LABEL })).toBeEnabled()
+    mockUseLearnerModel.mockReturnValue({ loading: false, model: focusModel() })
+    rerender(<FoundationsTab />)
+    expect(screen.queryByText(SYNTHESIS_STALE_NOTICE)).toBeNull()
+    expect(screen.queryByText(/Refresh suggestion/)).toBeNull()
+    expect(screen.getByText("This week's foundation focus")).toBeInTheDocument()
+  })
+
+  it('keeps the paid lock across routes after written until a different marked snapshot', async () => {
+    mockGenerate.mockResolvedValue({ data: { status: 'written' } })
+    const { rerender } = render(<FoundationsTab />)
+    fireEvent.click(refresh())
+    await screen.findByText(/Waiting for the updated suggestion/)
+    mockUseLearnerModel.mockReturnValue({ loading: false, model: stale() })
+    rerender(<FoundationsFocusLine childId="c1" />)
+    expect(refresh()).toBeDisabled()
+    fireEvent.click(refresh())
+    expect(mockGenerate).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(SYNTHESIS_STALE_NOTICE)).toBeInTheDocument()
+    mockUseLearnerModel.mockReturnValue({ loading: false, model: { ...stale(), updatedAt: '2026-07-13' } })
+    rerender(<FoundationsFocusLine childId="c1" />)
+    expect(refresh()).toBeEnabled()
+    expect(mockGenerate).toHaveBeenCalledTimes(1)
+  })
+
+  it('recognizes a fresh snapshot that beats the written response', async () => {
+    let finish!: () => void
+    mockGenerate.mockReturnValue(new Promise((resolve) => {
+      finish = () => resolve({ data: { status: 'written' } })
+    }))
+    const { rerender } = render(<FoundationsFocusLine childId="c1" />)
+    fireEvent.click(refresh())
+    mockUseLearnerModel.mockReturnValue({ loading: false, model: focusModel() })
+    rerender(<FoundationsFocusLine childId="c1" />)
+    await act(async () => finish())
+    mockUseLearnerModel.mockReturnValue({ loading: false, model: stale() })
+    rerender(<FoundationsTab />)
+    expect(refresh()).toBeEnabled()
+  })
+
+  it('restores only a manual retry if confirmation never arrives', async () => {
+    vi.useFakeTimers()
+    try {
+      mockGenerate.mockResolvedValue({ data: { status: 'written' } })
+      render(<FoundationsFocusLine childId="c1" />)
+      await act(async () => { fireEvent.click(refresh()) })
+      expect(refresh()).toBeDisabled()
+      act(() => { vi.advanceTimersByTime(60_000) })
+      expect(refresh()).toBeEnabled()
+      expect(screen.getByText(SYNTHESIS_STALE_NOTICE)).toBeInTheDocument()
+      expect(mockGenerate).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('holds one paid call through double taps, sibling switch, return and route change', async () => {
+    let finish!: () => void
+    mockGenerate.mockReturnValue(new Promise((resolve) => {
+      finish = () => resolve({ data: { status: 'skipped-stale' } })
+    }))
+    const { rerender } = render(<FoundationsFocusLine childId="c1" />)
+    expect(mockGenerate).not.toHaveBeenCalled()
+    const button = refresh()
+    fireEvent.click(button)
+    fireEvent.click(button)
+    rerender(<FoundationsFocusLine childId="c2" />)
+    expect(screen.queryByText(SYNTHESIS_STALE_NOTICE)).toBeNull()
+    mockUseLearnerModel.mockReturnValue({ loading: false, model: { ...stale(), childId: 'c2' } })
+    rerender(<FoundationsFocusLine childId="c2" />)
+    expect(refresh()).toBeEnabled()
+    mockUseLearnerModel.mockReturnValue({ loading: false, model: stale() })
+    rerender(<FoundationsFocusLine childId="c1" />)
+    expect(screen.getByText('Refreshing…')).toBeDisabled()
+    rerender(<FoundationsTab />)
+    expect(screen.getByText('Refreshing…')).toBeDisabled()
+    expect(mockGenerate).toHaveBeenCalledTimes(1)
+    await act(async () => finish())
+    expect(refresh()).toBeEnabled()
+  })
+
+  it('allows deliberate retry after new evidence and errors, without a late error over fresh advice', async () => {
+    let fail!: () => void
+    mockGenerate
+      .mockResolvedValueOnce({ data: { status: 'skipped-stale' } })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { fail = () => reject(new Error('late')) }))
+    const { rerender } = render(<FoundationsTab />)
+    fireEvent.click(refresh())
+    await screen.findByText(/evidence changed during refresh/)
+    expect(mockGenerate).toHaveBeenCalledTimes(1)
+    fireEvent.click(refresh())
+    await screen.findByText(/Couldn’t confirm/)
+    expect(mockGenerate).toHaveBeenCalledTimes(2)
+    fireEvent.click(refresh())
+    mockUseLearnerModel.mockReturnValue({ loading: false, model: focusModel() })
+    rerender(<FoundationsTab />)
+    await act(async () => fail())
+    expect(screen.queryByText(/Couldn’t confirm/)).toBeNull()
+    expect(screen.queryByText(SYNTHESIS_STALE_NOTICE)).toBeNull()
+  })
+
+  it('gates a child, unresolved profile, unsettled family and failed read', () => {
+    mockCanEdit.mockReturnValue(false)
+    const { rerender } = render(<FoundationsTab />)
+    expect(screen.queryByText('Refresh suggestion')).toBeNull()
+    mockCanEdit.mockReturnValue(true)
+    mockProfile.mockReturnValue(null)
+    rerender(<FoundationsTab />)
+    expect(screen.queryByText('Refresh suggestion')).toBeNull()
+    mockProfile.mockReturnValue('dad')
+    mockUseActiveChild.mockReturnValue({ ...mockUseActiveChild(), childrenFamilyId: 'other' })
+    rerender(<FoundationsTab />)
+    expect(screen.queryByText('Refresh suggestion')).toBeNull()
+    mockUseLearnerModel.mockReturnValue({ loading: false, model: null, loadFailed: true })
+    rerender(<FoundationsTab />)
+    expect(screen.getByText(/Couldn’t load foundations/)).toBeInTheDocument()
+    expect(mockBootstrap).toHaveBeenLastCalledWith(expect.objectContaining({ loading: true }))
+    expect(mockGenerate).not.toHaveBeenCalled()
+  })
+})
 
 const openFocusEvidence = async (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole('button', { name: FOCUS_EVIDENCE_LABEL }))

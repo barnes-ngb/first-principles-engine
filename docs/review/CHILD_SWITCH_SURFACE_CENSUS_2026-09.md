@@ -605,6 +605,10 @@ and the `GATE` tally by two, with `census problems` unchanged at whatever it las
 invariant test is the thing that settles it — it reads the derived candidate set against the table,
 not against these blocks.
 
+### Re-derived 2026-12-24 (UX-503 — suggestion refresh)
+
+The scan found 106 candidates across 940 files, with 49 from the hook and 57 from props. Both parent entry points pass a settled learner model to the same control, covered in §5b. The diagnostic panel uses the same in-flight guard.
+
 ## 5. The registry
 
 | Surface (file) | Child-scoped state it holds | What it writes, and to which collection | Reachable by a switch today? | Verdict | Severity |
@@ -724,6 +728,7 @@ says RESET" is never read as "everything on that page is answered".
 
 | Second editor | Child-scoped state it holds | What it writes | Verdict | Severity |
 |---|---|---|---|---|
+| `PlannerChatPage` and `FoundationsTab` via `RefreshSuggestion` (UX-503) | request and pending snapshot, plus feedback local to the initiating view | `learnerModels/{childId}` via `generateLearnerSynthesisNow` | **BIND** — the selected family and child own both the in-flight request and the wait for a changed snapshot across routes. The parent control drops local feedback on profile, child or suggestion changes. Only the live record determines freshness. | — |
 | `PlannerChatPage`'s model inputs — `snapshot`, `weekPlan`, `hoursPerDay` | the previous child's skill snapshot | nothing directly; they reach the planner prompt | **RESET** — the listener's `if (snap.exists())` made it replace-only, so a child with no snapshot document, or one whose read failed, was planned against his brother's working levels and priority skills. Both arms now clear: a missing document and a **failed read** alike, which is deliberate rather than lazy — the only two outcomes available are "this child's snapshot" and "none", and the wrong child's is not one of them. The other two values were checked and need nothing: `weekPlan` is keyed on `weekRange.start` alone (a week document is the family's), and `hoursPerDay` re-derives from `dailyRoutine`, which is already filtered by `activeChildId`. Fixed by FIX-232 (UX-334) | — |
 | `DispositionProfile`'s cached AI narrative — `result` | one child's generated disposition narrative | nothing — display only | **RESET** — `overrides` and `editingKey` were already cleared, which is why the cross-child *write* was unreachable; `result`, `cacheAge` and `aiGeneratedAt` were only ever **replaced**, and only when the new child happened to have a fresh cache, so one boy's paragraphs were read under his brother's name. All three now clear, and a `cancelled` flag closes the same defect's second door — `getDoc` is a round trip, and a switch during it let the previous child's cache land after the clear. **No notice**: the narrative is a 24-hour Firestore cache, nothing a person made is lost, and the honest fallback is this section's own Generate door. Fixed by FIX-232 (UX-337) | — |
 | `RecordsPage`'s Manual Hours Adjustment form | typed minutes, a reason, a subject | `hoursAdjustments` — one document | **RESET** — `adjChildId` re-synced to the new child while the typed minutes and reason stayed. `adjFormChildId` is now compared during render, the draft is cleared through `hoursAdjustmentOwnership.ts`, and an `Alert` names both children; the date is restored but deliberately does **not** count as a typed draft, so a saved adjustment cannot raise a false *"wasn't saved"* on the next switch (UX-329's own round-4 finding, one form over). **No hours math changed** — `DOC-25` attribution-only, all four terms in PR #1823. Fixed by FIX-223 (UX-340) | — |

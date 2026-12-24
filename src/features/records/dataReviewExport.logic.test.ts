@@ -565,6 +565,24 @@ describe('integrity — stale synthesis', () => {
     )
   })
 
+  it.each(['2026-07-13T00:00:00.000Z', '2026-01-01'])('flags a tied or older marker %s beside the saved text', (synthesisStaleAt) => {
+    const input = completeInput({ learnerModel: learnerModel({ synthesisStaleAt }) })
+    const check = checkById(computeIntegrityChecks(input), 'learner-model-stale')
+    expect(check.status).toBe('FLAG')
+    expect(check.detail).not.toContain('later than')
+    const output = buildDataReviewExport(input)
+    expect(output).toContain('synthesis fresh? | **STALE')
+    expect(output).toMatch(/### 2c\. Synthesis[^]*?Historical[^]*?Phonics is clicking[^]*?loses them in stories/)
+  })
+
+  it.each([null, '2026-07-13'])('distinguishes missing synthesis with marker %s from current advice', (synthesisStaleAt) => {
+    const input = completeInput({ learnerModel: learnerModel({ synthesis: undefined, synthesisStaleAt }) })
+    const check = checkById(computeIntegrityChecks(input), 'learner-model-stale')
+    expect(check.status).toBe('FLAG')
+    expect(check.detail).toContain('No saved synthesis')
+    expect(buildDataReviewExport(input)).toContain('synthesis fresh? | No saved synthesis')
+  })
+
   it('passes when the synthesis is current', () => {
     expect(
       checkById(computeIntegrityChecks(completeInput()), 'learner-model-stale').status,

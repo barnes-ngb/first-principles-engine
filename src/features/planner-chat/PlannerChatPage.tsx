@@ -274,7 +274,7 @@ export default function PlannerChatPage() {
   const { generate: generateActivity, loading: generateLoading } = useGenerateActivity()
   // UX-425: this page no longer chooses or adds a child — it reads the active
   // one. The shell's chip is the one control that changes it.
-  const { children, activeChildId, activeChild } = useActiveChild()
+  const { children, activeChildId, activeChild, isLoading, loadFailed, childrenFamilyId } = useActiveChild()
 
   const navigate = useNavigate()
   const { profile } = useProfile()
@@ -3579,7 +3579,9 @@ ${dayPrompts}`
               review and active, which is where a line about *what the plan should
               emphasise* is actually useful: context for the plan she is reading,
               not a gate before the plan she is making. */}
-          <FoundationsFocusLine childId={activeChildId} />
+          {!isLoading && !loadFailed && childrenFamilyId === familyId && activeChild?.id === activeChildId && (
+            <FoundationsFocusLine childId={activeChildId} />
+          )}
 
           {phase === 'review' && (
             <Box>
