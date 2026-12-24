@@ -354,6 +354,71 @@ describe('the parent’s line on an exact version row', () => {
     expect(line.followUp).toBe(challengeById('faster-hero')!.followUp)
   })
 
+  describe('two apples on a revision 1 save', () => {
+    const base = {
+      ...SCOPE,
+      attemptId: 'a-attempt1',
+      challengeId: 'ten-with-two-apples',
+      challengeRevision: 1,
+      subjectBucket: 'Math',
+    }
+    const goal = 'Challenge: “Make ten points with two apples.”'
+    const showScore = 'Can you show me what happens to the score when you catch an apple?'
+    const play = { playRequest: { at: T2 } }
+
+    it('invites a demonstration after Play without a guess', () => {
+      expect(describeAttemptForParent(row({ challengeAttempt: { ...base, ...play } }))).toEqual({
+        summary: `${goal} No guess. Pressed Play.`,
+        followUp: showScore,
+      })
+    })
+
+    describe.each([
+      ['less-than-ten', 'Less than ten'],
+      ['exactly-ten', 'Exactly ten'],
+      ['more-than-ten', 'More than ten'],
+    ])('guess of %s', (optionId, label) => {
+      const guessed = { ...base, prediction: { optionId, at: T1 } }
+      const summary = `${goal} Guess: ${label}.`
+
+      it('asks about the choice before Play', () => {
+        expect(describeAttemptForParent(row({ challengeAttempt: guessed }))).toEqual({
+          summary: `${summary} Had not pressed Play.`,
+          followUp: 'What made you pick that guess?',
+        })
+      })
+
+      it('invites a demonstration after Play without a report', () => {
+        expect(describeAttemptForParent(row({ challengeAttempt: { ...guessed, ...play } }))).toEqual({
+          summary: `${summary} Pressed Play.`,
+          followUp: showScore,
+        })
+      })
+
+      it.each([
+        ['unsure', 'Unsure', showScore],
+        ['different', 'Different', 'What surprised you about the score?'],
+        ['matched', 'Matched', 'Can you show me how you checked your guess?'],
+      ])('follows the child’s %s report without inferring a score', (result, said, followUp) => {
+        const challengeAttempt = { ...guessed, ...play, reportedOutcome: { result, at: T3 } }
+        expect(describeAttemptForParent(row({ challengeAttempt }))).toEqual({
+          summary: `${summary} Pressed Play. Said: ${said}.`,
+          followUp,
+        })
+      })
+    })
+
+    it('withholds the question for a different revision or an invalid report', () => {
+      const otherRevision = { ...base, ...play, challengeRevision: 2 }
+      expect(describeAttemptForParent(row({ challengeAttempt: otherRevision }))).toEqual({
+        summary: 'An earlier version of a challenge. No guess. Pressed Play.',
+        followUp: null,
+      })
+      const noGuess = { ...base, ...play, reportedOutcome: { result: 'matched', at: T3 } }
+      expect(describeAttemptForParent(row({ challengeAttempt: noGuess }))).toBeNull()
+    })
+  })
+
   it('is honest about a Play-only and a guess-only record', () => {
     const playOnly = attempt({ prediction: undefined, reportedOutcome: undefined })
     delete (playOnly as Record<string, unknown>).prediction
