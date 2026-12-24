@@ -282,6 +282,25 @@ describe("buildContextForTask weeklyReview — learnerModel section (FEAT-74 / G
     };
   }
 
+  it.each(["plan", "shellyChat", "weeklyReview"])("keeps live evidence without marked advice in %s", async (task) => {
+    const stale = ctxFor({ ...MODEL, synthesisStaleAt: "2026-07-05T00:00:00Z" });
+    const joined = (await buildContextForTask(task, stale)).join("\n");
+    expect(joined).toContain("Working edge");
+    expect(joined).not.toMatch(/What matters next|next unlock|\[quest\]/);
+    expect((await buildContextForTask(task, ctxFor(MODEL))).join("\n")).toContain("next unlock");
+  });
+
+  it("keeps a sibling's fresh recommendation separate in family chat", async () => {
+    const { buildAllChildrenLearnerModels } = await import("./tasks/shellyChat.js");
+    const stale = await loadLearnerModelContext(makeDb({ ...MODEL, synthesisStaleAt: "2025-01-01" }), "fam-1", "lincoln");
+    const fresh = await loadLearnerModelContext(makeDb({ ...MODEL, childId: "b" }), "fam-1", "b");
+    const family = buildAllChildrenLearnerModels([{ name: "A", slice: stale }, { name: "B", slice: fresh }]);
+    const [first, second] = family.split("── B ──");
+    expect(first).toContain("Working edge");
+    expect(first).not.toContain("next unlock");
+    expect(second).toContain("next unlock");
+  });
+
   it("includes the LEARNER MODEL section when a synthesized model exists", async () => {
     const sections = await buildContextForTask("weeklyReview", ctxFor(MODEL));
     const joined = sections.join("\n\n");

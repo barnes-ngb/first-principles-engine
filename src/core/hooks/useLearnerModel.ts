@@ -13,6 +13,8 @@ export interface UseLearnerModelResult {
    * mid-load (e.g. the planner focus line stays silent until this is false).
    */
   loading: boolean
+  /** A failed read is not permission to bootstrap a missing document. */
+  loadFailed?: boolean
 }
 
 /**
@@ -28,38 +30,49 @@ export function useLearnerModel(
   familyId: string | undefined,
   childId: string | undefined,
 ): UseLearnerModelResult {
-  const [model, setModel] = useState<LearnerModel | null>(null)
-  const [loading, setLoading] = useState(!!familyId && !!childId)
-  const key = `${familyId ?? ''}|${childId ?? ''}`
-  const [lastKey, setLastKey] = useState(key)
+  const key = JSON.stringify([familyId, childId])
+  const initial = () => ({
+    scope: { key },
+    model: null as LearnerModel | null,
+    loading: !!familyId && !!childId,
+    loadFailed: false,
+  })
+  const [{ scope, model, loading, loadFailed }, setRead] = useState(initial)
 
-  // Reset synchronously when the child/family changes so a reader never shows a
-  // stale sibling's model for a frame.
-  if (lastKey !== key) {
-    setLastKey(key)
-    setModel(null)
-    setLoading(!!familyId && !!childId)
-  }
+  // Reset before paint. Each visit has its own scope object, even A → B → A.
+  if (scope.key !== key) setRead(initial)
 
   useEffect(() => {
     // The synchronous key-change block above already reset model/loading for the
     // no-family/no-child case; just skip subscribing.
     if (!familyId || !childId) return
+    let active = true
+    function settle(next: LearnerModel | null, failed: boolean) {
+      if (!active) return
+      setRead((prev) => prev.scope === scope
+        ? { scope, model: next, loading: false, loadFailed: failed }
+        : prev)
+    }
     const ref = doc(learnerModelsCollection(familyId), childId)
     const unsub = onSnapshot(
       ref,
       (snap) => {
-        setModel(snap.exists() ? snap.data() : null)
-        setLoading(false)
+        const next = snap.exists() ? snap.data() : null
+        if (next && next.childId !== childId) settle(null, true)
+        else settle(next, false)
       },
       (err) => {
+        if (!active) return
         console.error('useLearnerModel failed:', err)
-        setModel(null)
-        setLoading(false)
+        settle(null, true)
+        active = false
       },
     )
-    return unsub
-  }, [familyId, childId])
+    return () => {
+      active = false
+      unsub()
+    }
+  }, [familyId, childId, scope])
 
-  return { model, loading }
+  return { model, loading, loadFailed }
 }

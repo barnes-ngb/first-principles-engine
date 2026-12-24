@@ -128,8 +128,9 @@ export function buildLearnerModelSlice(model: StoredLearnerModel | null | undefi
   ].filter(Boolean);
   if (modality.length) lines.push(`How this child learns best: ${modality.join(" · ")}`);
 
-  // Synthesized next moves (if a synthesis has run).
-  const moves = model.synthesis?.whatMattersNext ?? [];
+  // A marker invalidates the saved moves, never the current observations above.
+  // The writer clears it on regeneration. Ordering timestamps loses ties and skew.
+  const moves = model.synthesisStaleAt ? [] : model.synthesis?.whatMattersNext ?? [];
   if (moves.length) {
     const moveLines = moves.map((m) => {
       const name = m.kidName || FOUNDATION_SUMMARY_MAP[m.conceptId]?.kidName || m.conceptId;

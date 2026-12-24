@@ -130,8 +130,10 @@ describe('FoundationsDiagPanel — synthesis button gate', () => {
 
   it('keeps the button disabled while a synthesis is in flight', async () => {
     modelsByChild = { lincoln: minimalModel('lincoln') }
-    // Never resolves → the in-flight guard holds.
-    mockSynthesize.mockReturnValue(new Promise(() => {}))
+    let finish!: () => void
+    mockSynthesize.mockReturnValue(new Promise((resolve) => {
+      finish = () => resolve({ data: { status: 'skipped-stale' } })
+    }))
     render(<FoundationsDiagPanel />)
     await waitFor(() => expect(synthBtn()).toBeEnabled())
 
@@ -139,6 +141,24 @@ describe('FoundationsDiagPanel — synthesis button gate', () => {
     // synthesizing:true → disabled + label flips.
     await waitFor(() => expect(synthBtn()).toBeDisabled())
     expect(synthBtn()).toHaveTextContent('Synthesizing…')
+    finish()
+    await waitFor(() => expect(synthBtn()).toBeEnabled())
+  })
+
+  it('refuses another paid request against the same marked row after a diagnostic write', async () => {
+    const childId = 'other'
+    mockUseChildren.mockReturnValue({ children: [{ id: childId, name: 'Other' }] })
+    modelsByChild = { other: { ...minimalModel(childId), synthesisStaleAt: '2026-07-12' } }
+    mockSynthesize.mockResolvedValue({ data: { status: 'written' } })
+    const { unmount } = render(<FoundationsDiagPanel />)
+    await waitFor(() => expect(synthBtn()).toBeEnabled())
+    await userEvent.click(synthBtn())
+    await waitFor(() => expect(synthBtn()).toBeEnabled())
+    unmount()
+    render(<FoundationsDiagPanel />)
+    await waitFor(() => expect(synthBtn()).toBeEnabled())
+    await userEvent.click(synthBtn())
+    expect(mockSynthesize).toHaveBeenCalledTimes(1)
   })
 
   it('surfaces the callable failure detail in the panel error line (no opaque "failed")', async () => {

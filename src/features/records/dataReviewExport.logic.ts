@@ -662,6 +662,14 @@ export const evalLooksAppliedToSnapshot = (
   return session.findings.some((f) => tags.has(f.skill))
 }
 
+// A missing model is outside this check. For an existing model only a saved,
+// unmarked synthesis is current, regardless of the order of its timestamps.
+function synthesisState(model: LearnerModel) {
+  if (!model.synthesis) return 'No saved synthesis'
+  if (model.synthesisStaleAt) return '**STALE — the stored synthesis is behind the concept states**'
+  return 'current'
+}
+
 /**
  * Every deterministic check, computed over the same typed inputs the sections
  * render. Exported so tests assert the checks directly rather than by scraping
@@ -771,16 +779,14 @@ export const computeIntegrityChecks = (
   // 6 — learner model synthesis stale.
   const staleAt = learnerModel?.synthesisStaleAt ?? null
   const generatedAt = learnerModel?.synthesis?.generatedAt ?? null
-  const synthesisStale = Boolean(staleAt) && (!generatedAt || staleAt! > generatedAt)
+  const state = learnerModel && synthesisState(learnerModel)
   checks.push({
     id: 'learner-model-stale',
-    label: 'Learner-model synthesis is current with the deterministic layer',
-    status: !learnerModel || !synthesisStale ? 'PASS' : 'FLAG',
+    label: 'Synthesis freshness for stored learner models',
+    status: !learnerModel || state === 'current' ? 'PASS' : 'FLAG',
     detail: !learnerModel
       ? 'no learner model stored — nothing to compare'
-      : synthesisStale
-        ? `synthesisStaleAt ${staleAt} is later than synthesis.generatedAt ${orDash(generatedAt)} — the stored synthesis is behind the concept states (doc \`learnerModels/${input.child.id}\`)`
-        : `synthesisStaleAt ${orDash(staleAt)} · synthesis.generatedAt ${orDash(generatedAt)}`,
+      : `${state} · synthesisStaleAt ${orDash(staleAt)} · synthesis.generatedAt ${orDash(generatedAt)} (doc \`learnerModels/${input.child.id}\`)`,
   })
 
   // 7 — snapshot newer than the model's last evidence write.
@@ -1053,7 +1059,6 @@ const buildLearnerModelSection = (input: DataReviewExportInput): string[] => {
   const entries = Object.entries(model.conceptStates ?? {})
   const staleAt = model.synthesisStaleAt ?? null
   const generatedAt = model.synthesis?.generatedAt ?? null
-  const stale = Boolean(staleAt) && (!generatedAt || staleAt! > generatedAt)
 
   lines.push(
     `_${pluralItems(entries.length)} in \`conceptStates\`._`,
@@ -1072,7 +1077,7 @@ const buildLearnerModelSection = (input: DataReviewExportInput): string[] => {
     `| projectedThrough | ${projectedThroughLine(model.projectedThrough)} |`,
     `| synthesis.generatedAt | ${cell(generatedAt)} |`,
     `| synthesisStaleAt | ${cell(staleAt)} |`,
-    `| synthesis fresh? | ${stale ? '**STALE — the stored synthesis is behind the concept states**' : 'current'} |`,
+    `| synthesis fresh? | ${synthesisState(model)} |`,
     `| synthesis.model | ${cell(model.synthesis?.model)} |`,
     '',
   )
@@ -1157,8 +1162,9 @@ const buildLearnerModelSection = (input: DataReviewExportInput): string[] => {
   // Synthesis.
   lines.push('### 2c. Synthesis (LLM judgment layer)', '')
   if (!model.synthesis) {
-    lines.push('_0 items — no synthesis has been generated for this model._', '')
+    lines.push('_0 items — no saved synthesis for this model._', '')
   } else {
+    if (staleAt) lines.push('**Historical synthesis — the saved text below may be out of date.**', '')
     lines.push(
       `**narrative:** ${truncate(model.synthesis.narrative, 1200)}`,
       '',
