@@ -502,7 +502,58 @@ describe('projectQuestSourceToModel — preserved behaviour', () => {
     expect(writtenModel()!.status).toBe('seeded')
   })
 
+  const synthesis = {
+    generatedAt: MODEL_SEEDED,
+    whatMattersNext: [],
+    narrative: 'A short word check is waiting.',
+    openQuestionsSummary: ['Check short words.'],
+  }
+
+  it.each([
+    { outcome: 'mixed answers', correct: [true, false] },
+    { outcome: 'one tagged answer', correct: [true] },
+  ])('marks saved guidance stale on request closure without a level change ($outcome)', async ({ correct }) => {
+    seed(modelPath, model({
+      conceptStates: { [CVC]: { state: 'forming', evidence: [] } },
+      openQuestions: [ask(CVC), ask(CVC)],
+      synthesis,
+      synthesisStaleAt: null,
+    }))
+    seed(sessionPath, source({
+      questions: fiveAnswers(correct.map((value) => ({ targetConceptId: CVC, correct: value }))),
+    }))
+
+    expect(await project()).toBe('projected')
+    const next = writtenModel()!
+    expect(next.openQuestions).toEqual([
+      { ...ask(CVC), resolvedAt: APPLIED_AT, resolvedBySessionId: SESSION },
+      ask(CVC),
+    ])
+    expect(next.conceptStates![CVC].state).toBe('forming')
+    expect(next.conceptStates![CVC].evidence).toMatchObject([{ observedAt: ANSWERED_AT }])
+    expect(next.changeFeed).toEqual([])
+    expect(next.synthesis).toEqual(synthesis)
+    expect(next.synthesisStaleAt).toBe(APPLIED_AT)
+  })
+
   it('does not mark the synthesis stale on an evidence-only append', async () => {
+    const replacement = ask(CVC, { reason: 'A different request for the same concept' })
+    seed(modelPath, model({
+      conceptStates: { [CVC]: { state: 'solid', evidence: [] } },
+      openQuestions: [replacement],
+      synthesis,
+      synthesisStaleAt: null,
+    }))
+    seed(sessionPath, source({ questions: fiveAnswers([{ targetConceptId: CVC, correct: false }]) }))
+
+    expect(await project()).toBe('projected')
+    const next = writtenModel()!
+    expect(next.conceptStates![CVC].evidence).toHaveLength(1)
+    expect(next.openQuestions).toEqual([replacement])
+    expect(next.synthesisStaleAt).toBeNull()
+  })
+
+  it('closes the request without adding a marker when there is no saved guidance or level change', async () => {
     seed(modelPath, model({
       conceptStates: { [CVC]: { state: 'solid', evidence: [] } },
       openQuestions: [ask(CVC)],
@@ -510,6 +561,7 @@ describe('projectQuestSourceToModel — preserved behaviour', () => {
     seed(sessionPath, source({ questions: fiveAnswers([{ targetConceptId: CVC, correct: false }]) }))
 
     expect(await project()).toBe('projected')
+    expect(writtenModel()!.openQuestions![0].resolvedAt).toBe(APPLIED_AT)
     expect(writtenModel()!.synthesisStaleAt).toBeUndefined()
   })
 

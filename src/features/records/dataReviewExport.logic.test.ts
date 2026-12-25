@@ -561,7 +561,7 @@ describe('integrity — stale synthesis', () => {
     expect(check.status).toBe('FLAG')
     expect(check.detail).toContain('2026-07-20T00:00:00.000Z')
     expect(buildDataReviewExport(input)).toContain(
-      '**STALE — the stored synthesis is behind the concept states**',
+      '**STALE — the saved guidance may be out of date**',
     )
   })
 
