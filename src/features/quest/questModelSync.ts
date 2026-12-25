@@ -224,7 +224,7 @@ export async function projectQuestSourceToModel(
     // evidence.
     const observedAt = typeof source.evaluatedAt === 'string' ? source.evaluatedAt : nowIso
 
-    const { model: next, changedConceptIds, projectedConceptIds } = applyQuestResultsToModel(
+    const { model: next, changedConceptIds, projectedConceptIds, resolvedPlannedAsk } = applyQuestResultsToModel(
       model,
       results,
       sessionId,
@@ -239,9 +239,11 @@ export async function projectQuestSourceToModel(
       return { result: 'already-projected' }
     }
 
-    // A write-back that moved concept state marks the LLM synthesis stale
-    // (FEAT-57, D4). Only when something actually changed.
-    if (changedConceptIds.length > 0) next.synthesisStaleAt = nowIso
+    // Saved guidance can still describe a closed request as waiting even if
+    // the level held steady. Keep the existing state-change rule for all models.
+    if (changedConceptIds.length > 0 || (resolvedPlannedAsk && model.synthesis)) {
+      next.synthesisStaleAt = nowIso
+    }
 
     // UX-322 — a quest result is real evidence even when it moved no state
     // (upgrade-only), so promote a model still stamped `no-data`.

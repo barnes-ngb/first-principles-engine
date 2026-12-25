@@ -333,6 +333,8 @@ export interface AppliedQuestResults {
    * second pass over the same source looked identical to the first.
    */
   projectedConceptIds: string[]
+  /** True only when a selected, still-open request matched and closed this pass. */
+  resolvedPlannedAsk: boolean
 }
 
 /** Options for {@link applyQuestResultsToModel}. */
@@ -381,7 +383,7 @@ export function applyQuestResultsToModel(
   opts: ApplyQuestResultsOptions = {},
 ): AppliedQuestResults {
   if (results.length === 0) {
-    return { model, changedConceptIds: [], projectedConceptIds: [] }
+    return { model, changedConceptIds: [], projectedConceptIds: [], resolvedPlannedAsk: false }
   }
 
   const observedAt = opts.observedAt ?? nowIso
@@ -445,12 +447,14 @@ export function applyQuestResultsToModel(
   // open; an original that someone else already resolved, or whose row moved,
   // stays as found.
   const plan = opts.plan
+  let resolvedPlannedAsk = false
   const openQuestions = plan
     ? model.openQuestions.map((q, i) => {
         const row = plan.find((r) => r.rowIndex === i)
         if (!row) return q
         if (!resolvedConcepts.has(row.conceptId)) return q
         if (!questAskRowMatches(model, row)) return q
+        resolvedPlannedAsk = true
         return { ...q, resolvedAt: nowIso, resolvedBySessionId: sessionId }
       })
     : model.openQuestions.map((q) =>
@@ -469,5 +473,6 @@ export function applyQuestResultsToModel(
     },
     changedConceptIds,
     projectedConceptIds,
+    resolvedPlannedAsk,
   }
 }

@@ -666,7 +666,7 @@ export const evalLooksAppliedToSnapshot = (
 // unmarked synthesis is current, regardless of the order of its timestamps.
 function synthesisState(model: LearnerModel) {
   if (!model.synthesis) return 'No saved synthesis'
-  if (model.synthesisStaleAt) return '**STALE — the stored synthesis is behind the concept states**'
+  if (model.synthesisStaleAt) return '**STALE — the saved guidance may be out of date**'
   return 'current'
 }
 
