@@ -1,0 +1,39 @@
+# Emberwatch account continuity · FEAT-253
+
+Local engineering trial with synthetic identities only. Use the separate [browser-only fixture](README.md) for the earlier simulated account. Neither trial imports preview games, enables family access or changes the ordinary app’s game list.
+
+## Run on loopback
+
+With the app dependencies, Firebase CLI and emulator prerequisites available, put a temporary local configuration beside a byte-for-byte copy of the repository’s `firestore.rules` in a disposable directory. Save this as `firebase.local.json` there.
+
+```json
+{
+  "firestore": {"rules":"firestore.rules"},
+  "emulators": {
+    "firestore":{"host":"127.0.0.1","port":8187,"websocketPort":9157},
+    "auth":{"host":"127.0.0.1","port":9197},
+    "ui":{"enabled":false},
+    "hub":{"host":"127.0.0.1","port":4417},
+    "logging":{"host":"127.0.0.1","port":4517},
+    "singleProjectMode":true
+  }
+}
+```
+
+Run `firebase emulators:start --config firebase.local.json --project demo-emberwatch --only auth,firestore` there. From the app root run `npm run dev -- --config vite.emberwatch-account.mjs --host 127.0.0.1 --port 5188 --strictPort`. Open [account Studio](http://127.0.0.1:5188/emberwatch-account.html?group=practice) in two separate Chrome browser profiles. Use the same group on both devices. Pick a different lowercase group for an independent test. Use only this page on this dedicated server. Auth and Firestore data are disposable and resetting Auth changes family IDs. Browser cleanup can erase pending saves and archives.
+
+1. Start as A. Gather logs, build the gate and play through the night. Pause, choose **Save & leave** and wait for **Saved to your account**. Reload the other browser and continue. Compare the whole local JSON world before continuing with `JSON.parse(localStorage.getItem(studio.key())).world`. The live clock can advance immediately after entry.
+2. Close a visit without confirming. Reopen in the same profile and check **Sync to account**. Checkpoints stay local until a confirmation. Back pauses for a choice. Practice changes stay in memory unless applied.
+3. Use `studio.fail('offline')` before saving to simulate a failed transaction, or `studio.fail('lost')` to drop the result after a transaction. Clear with `studio.fail('none')` and retry. Try advancing the other browser after a lost response. The accepted operation is recognized even after a newer revision. A confirmed, unresolved operation blocks further editing until checked.
+4. Open the same revision in both browsers, make different changes and save each. Choose a copy on the second device. Keeping the device copy confirms a new account save against the observed revision. The unchosen copy is retained under a local archive suffix. There is no archive restoration UI or automatic cleanup.
+5. Switch to B, other, parent, disabled, off, loading and unmapped. Test rapid switches with `studio.profile('B')` during play. Test a withheld local read with `studio.fail('read')` and reselect the profile. Clear the fault and retry. Use `studio.fail('write')` to block checkpoints. Test held work with `studio.hold(0)` and clear the synthetic hold with `studio.clear()`.
+
+## Boundaries and data
+
+The dedicated Vite configuration supplies synthetic profile and child providers to the real active-child mapping, BuildStudioPage, enrollment listener, versions listener and chooser. Player A exercises the Lincoln profile role and Player B the sibling role. Emulator Auth supplies the family UID. Newly created test families receive fixture enrollment and mapping documents once. A missing or disabled grant on a returning family stays closed. The page requires fresh server snapshots, a matching chooser identity, enrollment and an enabled per-child capability. Parent controls, credit processing, voice capture, MakeCode and live Ask traffic are disabled in this fixture. Existing academic, credit and reward paths receive no village writes.
+
+The SDK transaction checks enrollment and capability at `families/{uid}/settings/buildStudio_{childId}` and `families/{uid}/emberwatchAccess/{childId}`. The versioned world at `families/{uid}/emberwatchWorlds/{childId}` and its `operations/{id}` snapshot advance together only against the expected predecessor. The client treats operation snapshots as immutable and verifies their payload on retry. A Web Lock serializes local visits. A failed verification cannot initialize a blank replacement. Unsupported account schemas require investigation. No account migration or offline cold start is provided.
+
+The unchanged Firestore rules enforce the family UID. Child separation is an application behavior within that family. A family credential can access sibling records directly under those rules. Separate child authentication, trusted enforcement, retention, live provisioning and physical tablet testing remain open before any release.
+
+Run `npm test -- --run dev/emberwatch` for focused tests. The transaction double exercises deterministic failures. Use the separate emulator trial above to exercise the SDK, rules and independent browser stores.

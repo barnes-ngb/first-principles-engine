@@ -527,9 +527,14 @@ function confirmApply(){
 
 function exit(){
  if(conflict){leave();return}
- if(checkpoint())leave()
+ if(checkpoint()){
+  if(visit.confirm){
+   try{visit.confirm()}catch{panel('Sync not ready','Your local checkpoint is safe.',[['Retry',exit],['Cancel',closePanel]]);return}
+  }
+  leave()
+ }
  else if(!conflict)panel('Village not saved','Retry or keep only the last successful save.',[
-  ['Retry',exit,'gold'],['Cancel',closePanel],['Leave without saving',leave]
+  [visit.confirm?'Retry Save & leave':'Retry',exit,'gold'],['Cancel',closePanel],['Leave without saving',leave]
  ])
 }
 function pauseGame(){
@@ -538,9 +543,9 @@ function pauseGame(){
  if(conflict)return
  const actions=[['Resume',closePanel,'gold']]
  if(trial)actions.push(['Leave test',exitTrial])
- actions.push([ok?'Save & leave':'Retry',exit],['How to play',instructions])
+ actions.push([ok?'Save & leave':visit.confirm?'Retry Save & leave':'Retry',exit],['How to play',instructions])
  if(!ok)actions.push(['Leave without saving',leave])
- panel('Paused',!ok?'Progress not saved. Retry before leaving.':trial?'Your test stays here. Only Apply changes your village.':'Saved on this device.',actions,'','Emberwatch · '+(trial?'Practice':'Day '+g.day))
+ panel('Paused',(!ok?'Progress not saved. Retry before leaving.':trial?'Your test stays here. Only Apply changes your village.':'Saved on this device.')+(visit.confirm?' Save & leave sends your village to your account.':''),actions,'','Emberwatch · '+(trial?'Practice':'Day '+g.day))
 }
 function instructions(){
  panel('Keep the light on','Tap a log to collect it. Tap the opening in the fence to build a gate. At night the gate stops the creature, or you can tap it to chase it away. If it breaks through, tap the gap at dawn for a free repair.',[['Back',pauseGame,'gold']],'<p>Try a rule lets you test a new gate cost. Visit the tower after your first night, then tap the gold bell to choose where the creature turns back.</p>')
@@ -726,7 +731,7 @@ function frame(now){
 refresh();draw();canvas.focus()
 frameId=requestAnimationFrame(frame)
 return {
- world:()=>structuredClone(world), game:()=>structuredClone(g), exit,
+ world:()=>structuredClone(world), game:()=>structuredClone(g), exit:visit.confirm ? pauseGame : exit,
  stop(){
   stopped=true;events.abort();cancelAnimationFrame(frameId);clearTimeout(toastTimer)
   clearMove();pointer=null;menu.close()

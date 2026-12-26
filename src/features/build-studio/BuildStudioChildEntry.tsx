@@ -94,7 +94,7 @@ import type { BuildStudioVersionsRead } from './useBuildStudioVersions'
 export interface BuildStudioChildEntryProps {
   /** Only the standalone development fixture supplies a synthetic capability.
    * Keep this card mounted through a visit so sibling drafts survive unchanged. */
-  LocalVillage?: React.ComponentType<{ claim: () => (() => void) | null }>
+  LocalVillage?: React.ComponentType<{ familyId: string; childId: string; claim: () => (() => void) | null }>
   familyId: string
   /** The child this studio is FOR. Passed down, never re-read from the shell. */
   childId: string
@@ -547,6 +547,8 @@ export default function BuildStudioChildEntry(props: BuildStudioChildEntryProps)
 
       {import.meta.env.DEV && firstStatus === VersionsStatus.Ready && props.LocalVillage && (
         <props.LocalVillage
+          familyId={familyId}
+          childId={childId}
           claim={() => {
             if (launchedRef.current) return null
             const held = unresolvedWorkAnywhere(familyId, childId)
