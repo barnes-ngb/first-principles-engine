@@ -197,6 +197,25 @@ describe('work that did not land still comes first', () => {
     capturedSignature: 'sig',
   }
 
+  it.each(EDITABLE_GAMES)('checks held $title work at the local village tap', (game) => {
+    const start = vi.fn()
+    render(
+      <BuildStudioChildEntry
+        {...OWNER}
+        childName="Player A"
+        versions={read(VersionsStatus.Ready)}
+        LocalVillage={({ claim }) => (
+          <button onClick={() => { if (claim()) start() }}>Start my village</button>
+        )}
+      />,
+    )
+    const owner = { ...OWNER, projectId: game.projectId }
+    holdPendingSave(owner, { ...heldSave, scope: { ...heldSave.scope, ...owner } })
+    fireEvent.click(screen.getByText('Start my village'))
+    expect(start).not.toHaveBeenCalled()
+    expect(screen.getByText(/Something from last time/)).toBeInTheDocument()
+  })
+
   it('opens the studio on arrival and draws no chooser or play card', () => {
     holdPendingSave(OWNER, heldSave)
     render(entry(read(VersionsStatus.Ready, [NEWEST])))

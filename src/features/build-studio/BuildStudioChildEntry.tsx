@@ -92,6 +92,9 @@ import { versionBelongsTo, VersionsStatus } from './useBuildStudioVersions'
 import type { BuildStudioVersionsRead } from './useBuildStudioVersions'
 
 export interface BuildStudioChildEntryProps {
+  /** Only the standalone development fixture supplies a synthetic capability.
+   * Keep this card mounted through a visit so sibling drafts survive unchanged. */
+  LocalVillage?: React.ComponentType<{ claim: () => (() => void) | null }>
   familyId: string
   /** The child this studio is FOR. Passed down, never re-read from the shell. */
   childId: string
@@ -166,16 +169,18 @@ function loadingReadFor(childId: string, projectId: string): BuildStudioVersions
   }
 }
 
-export default function BuildStudioChildEntry({
-  familyId,
-  childId,
-  childName,
-  projectId,
-  childVoiceInputEnhanced,
-  versions,
-  gameReads,
-  onOutOfScopeSave,
-}: BuildStudioChildEntryProps) {
+export default function BuildStudioChildEntry(props: BuildStudioChildEntryProps) {
+  const {
+    familyId,
+    childId,
+    childName,
+    projectId,
+    childVoiceInputEnhanced,
+    versions,
+    gameReads,
+    onOutOfScopeSave,
+  } = props
+
   /** The read for one game's project, or `undefined` when none is available. */
   const readFor = useCallback(
     (game: EditableGame): BuildStudioVersionsRead | undefined =>
@@ -539,6 +544,21 @@ export default function BuildStudioChildEntry({
       <Typography variant="h5" sx={{ fontWeight: 800 }}>
         {childName}&apos;s Build Studio
       </Typography>
+
+      {import.meta.env.DEV && firstStatus === VersionsStatus.Ready && props.LocalVillage && (
+        <props.LocalVillage
+          claim={() => {
+            if (launchedRef.current) return null
+            const held = unresolvedWorkAnywhere(familyId, childId)
+            if (held) {
+              setHeldAtTap(held)
+              return null
+            }
+            launchedRef.current = true
+            return () => { launchedRef.current = false }
+          }}
+        />
+      )}
 
       {/* Each editable game's own card: every control it has, grouped. */}
       {offered.map((game, index) => renderEditableCard(game, index))}
