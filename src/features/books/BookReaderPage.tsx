@@ -9,7 +9,7 @@ import {
   useState,
 } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { addDoc } from 'firebase/firestore'
+import { addDoc, doc, increment, updateDoc } from 'firebase/firestore'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
@@ -34,13 +34,14 @@ import { useActiveChild } from '../../core/hooks/useActiveChild'
 import { ProfileContext } from '../../core/profile/context'
 import { computeAge } from '../../core/profile/childIdentity'
 import { formatDateYmd } from '../../core/utils/format'
-import { artifactsCollection, hoursCollection } from '../../core/firebase/firestore'
+import { artifactsCollection, booksCollection, hoursCollection } from '../../core/firebase/firestore'
 import type { Book, BookPage } from '../../core/types'
 import { EngineStage, EvidenceType, SubjectBucket } from '../../core/types/enums'
 import { addXpEvent } from '../../core/xp/addXpEvent'
 import { addDiamondEvent } from '../../core/xp/addDiamondEvent'
 import { DIAMOND_EVENTS } from '../../core/types'
 import { useBook } from './useBook'
+import { useReadingClock } from './useReadingClock'
 import { practiceWordsUsedIn } from './storyPracticeWords'
 import { stackOrder, imageGeometry } from './draggableImageUtils'
 import { hasFitBackdrop, resolveImageFit } from './imageFit'
@@ -148,15 +149,8 @@ const SWIPE_THRESHOLD = 50
 /** Story Call audience chips — "Who did you read to?" (skippable). Labels: {@link STORY_CALL_AUDIENCES}. */
 const AUDIENCE_OPTIONS = STORY_CALL_AUDIENCES
 
-/**
- * The reader mounts `useBook` to READ a document, so it opts out of that hook's
- * editing-hours emission and of nothing else — the reading hours below stay the
- * only hours lane this screen has, and the book's cumulative `totalMinutes`
- * still accumulates (see `UseBookOptions.suppressEditingHours`).
- *
- * Module-level and frozen: it is a property of this screen, not of a render.
- */
-const READER_BOOK_OPTIONS = { suppressEditingHours: true } as const
+// Both the reading row and the book total use this screen's session clock.
+const READER_BOOK_OPTIONS = { suppressEditingHours: true, readerOwnsTotal: true } as const
 
 export default function BookReaderPage() {
   const { bookId } = useParams<{ bookId: string }>()
@@ -185,8 +179,7 @@ export default function BookReaderPage() {
   const identitySettled = identityLoading !== true && !identityFailed && childrenFamilyId === familyId
 
   // Story Call mode (?call=1): a screen-shared read-aloud to a far-away grandparent.
-  // Presentation only — larger art/text, parent/utility chrome hidden, Ask-Me back
-  // cover instead of the comprehension check. Completion / hours / XP run unchanged.
+  // Keep counting the entire call even while the meeting is in front.
   const [searchParams] = useSearchParams()
   const isCallMode = searchParams.get('call') === '1'
 
@@ -236,10 +229,8 @@ export default function BookReaderPage() {
   // TTS read-aloud state
   const [isReading, setIsReading] = useState(false)
 
-  // Session tracking. `sessionStartRef` is the RUNNING session's start: the
-  // mount for the first one, and the boundary for a replacement — never reset
-  // because data settled.
-  const sessionStartRef = useRef<number>(Date.now())
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null)
+  const clock = useReadingClock(isCallMode)
   /** Which pages the running session has seen, stamped with whose session. */
   const pagesViewedRef = useRef<{ sessionId: number; pages: Set<number> }>({
     sessionId: 0,
@@ -609,10 +600,7 @@ export default function BookReaderPage() {
     if (finalizedSessionRef.current >= ending.id) return
     const snapshot = snapshotRef.current
     const endedAt = Date.now()
-    const startedAt = sessionStartRef.current
-    // Whatever happens, the NEXT session starts here: no minute is counted
-    // twice, and none is lost to the gap while a replacement document loads.
-    sessionStartRef.current = endedAt
+    const elapsedMs = clock.take(endedAt)
     // A session that never had a committed snapshot of its own (an unresolved or
     // failed child read, a book that never landed) has nothing to say.
     if (snapshot.sessionId !== ending.id || !snapshot.book) return
@@ -623,7 +611,7 @@ export default function BookReaderPage() {
     // wrote on back-cover reach, so this is a no-op there (completionWrittenRef guard).
     if (completedRef.current) writeCompletionFor(ending, audienceRef.current)
 
-    const elapsed = Math.round((endedAt - startedAt) / 60000)
+    const elapsed = Math.round(elapsedMs / 60000)
     if (elapsed < 1) return
 
     // Marked only once there is something to be once-only ABOUT. The app runs
@@ -634,6 +622,14 @@ export default function BookReaderPage() {
     // nothing at all. The Share artifact has its own once-only flag, so the one
     // write above this line cannot double either.
     finalizedSessionRef.current = ending.id
+
+    // Two readers may finish on the same loaded document. Add only this
+    // session's minutes, without overwriting another read or recreating a
+    // deleted book. The book belongs to the ending family, like the hours.
+    void updateDoc(doc(booksCollection(ending.familyId), ending.bookId), {
+      totalMinutes: increment(elapsed),
+      updatedAt: new Date(endedAt).toISOString(),
+    }).catch((err) => console.error('[Books] Reading time update failed:', err))
 
     const pagesViewed = pagesViewedRef.current
     // Dated by the local day of `endedAt` — the same boundary the elapsed
@@ -675,7 +671,7 @@ export default function BookReaderPage() {
       reason: `Read: ${endedBook.title ?? 'book'}`,
       dedupKey: `book_${endedBook.id ?? 'unknown'}_${date}-diamond`,
     }).catch((err) => console.error('[Diamond] Award failed:', err))
-  }, [writeCompletionFor])
+  }, [clock, writeCompletionFor])
 
   // ── The lifecycle itself ──────────────────────────────────────────────────
   //
@@ -690,7 +686,7 @@ export default function BookReaderPage() {
     // scope here even if both this session and the previous one were pending.
     if (clockScopeRef.current !== clockScopeKey) {
       clockScopeRef.current = clockScopeKey
-      sessionStartRef.current = Date.now()
+      clock.take(Date.now())
     }
     const running = session
     if (running) {
@@ -702,7 +698,7 @@ export default function BookReaderPage() {
     return () => {
       finalizeSession(running)
     }
-  }, [session, finalizeSession, clockScopeKey])
+  }, [session, finalizeSession, clockScopeKey, clock])
 
   // Detect book completion — reaching the last page (back cover).
   // Non-call mode writes the Share artifact immediately (unchanged behavior). Call mode
@@ -762,9 +758,15 @@ export default function BookReaderPage() {
   }, [recordInteraction, admits, session, wordOwnerIsLive])
 
   // ── TTS Read Aloud ─────────────────────────────────────────────
+  const cancelReadPage = useCallback(() => {
+    utteranceRef.current = null
+    clock.update({ speech: false })
+    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
+  }, [clock])
+
   const handleReadPage = useCallback(() => {
-    if (typeof speechSynthesis === 'undefined') return
-    speechSynthesis.cancel()
+    if (!admits(session) || typeof speechSynthesis === 'undefined') return
+    cancelReadPage()
 
     if (isReading) {
       setIsReading(false)
@@ -778,24 +780,28 @@ export default function BookReaderPage() {
 
     const utterance = new SpeechSynthesisUtterance(pageText)
     utterance.rate = 0.85
-    utterance.onend = () => setIsReading(false)
-    utterance.onerror = () => setIsReading(false)
+    // Queued speech isn't playing. A cancelled utterance may report an
+    // error or end after another one starts, even on the same page.
+    utteranceRef.current = utterance
+    const speaking = (speech: boolean) => {
+      if (utteranceRef.current === utterance) clock.update({ speech })
+    }
+    utterance.onstart = utterance.onresume = () => speaking(true)
+    utterance.onpause = () => speaking(false)
+    utterance.onend = utterance.onerror = () => {
+      if (utteranceRef.current !== utterance) return
+      speaking(false)
+      utteranceRef.current = null
+      setIsReading(false)
+    }
     setIsReading(true)
     speechSynthesis.speak(utterance)
-  }, [isReading, currentPage, book, contentPageOffset])
+  }, [admits, session, cancelReadPage, isReading, currentPage, book, contentPageOffset, clock])
 
-  // Cancel TTS on page change
   useEffect(() => {
-    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
     setIsReading(false)
-  }, [currentPage])
-
-  // Cancel TTS on unmount
-  useEffect(() => {
-    return () => {
-      if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
-    }
-  }, [])
+    return cancelReadPage
+  }, [currentPage, contentPageOffset, session, cancelReadPage])
 
   const handleDownloadPdf = useCallback(async (settings: PrintSettings) => {
     if (!book) return
@@ -1102,6 +1108,8 @@ export default function BookReaderPage() {
                     <VolumeUpIcon sx={{ color: 'primary.main' }} />
                     <Box
                       component="audio"
+                      key={JSON.stringify([session?.id, currentPage, contentPage.id, contentPage.audioUrl])}
+                      ref={clock.watchAudio}
                       controls
                       src={contentPage.audioUrl}
                       sx={{ flex: 1, height: 36 }}

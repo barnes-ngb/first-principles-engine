@@ -140,6 +140,23 @@ vi.mock('firebase/firestore', () => ({
     })
     return Promise.resolve({ id: 'written' })
   },
+  increment: (delta: number) => ({ delta }),
+  updateDoc: (
+    ref: { collection: string; familyId: string; id: string },
+    data: { totalMinutes: { delta: number }; updatedAt: string },
+  ) => {
+    const found = m.books.get(`${ref.familyId}|${ref.id}`)
+    if (!found) return Promise.reject(new Error('Book no longer exists'))
+    const totalMinutes = Number(found.totalMinutes ?? 0) + data.totalMinutes.delta
+    m.books.set(`${ref.familyId}|${ref.id}`, { ...found, totalMinutes })
+    m.ops.push({
+      kind: 'updateDoc',
+      collection: ref.collection,
+      family: ref.familyId,
+      data: { ...data, totalMinutes },
+    })
+    return Promise.resolve()
+  },
   setDoc: (ref: { collection?: string; familyId?: string }, data: Record<string, unknown>) => {
     m.ops.push({
       kind: 'setDoc',
@@ -255,7 +272,7 @@ const hoursRows = () => rowsIn('hours').map((op) => op.data)
 const hoursFamilies = () => rowsIn('hours').map((op) => op.family)
 const artifactRows = () => rowsIn('artifacts').map((op) => op.data)
 const bookMerges = () =>
-  m.ops.filter((op) => op.kind === 'setDoc' && op.collection === 'books').map((op) => op.data)
+  m.ops.filter((op) => (op.kind === 'setDoc' || op.kind === 'updateDoc') && op.collection === 'books').map((op) => op.data)
 
 /** The canonical counted minutes for one child (DATA-11, the Records fold). */
 const countedMinutes = (childId: string) =>
@@ -427,6 +444,163 @@ afterEach(() => {
   vi.restoreAllMocks()
   Reflect.deleteProperty(globalThis, 'SpeechSynthesisUtterance')
   Reflect.deleteProperty(globalThis, 'speechSynthesis')
+})
+
+describe('BookReaderPage — time spent reading and listening', () => {
+  function hide(hidden = true) {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden)
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(hidden ? 'hidden' : 'visible')
+    fireEvent(document, new Event('visibilitychange'))
+  }
+
+  function expectMinutes(expected: number) {
+    expect(countedMinutes(LINCOLN.id)).toBe(expected)
+    expect(countedMinutes(LONDON.id)).toBe(0)
+    expect(hoursRows()).toHaveLength(expected ? 1 : 0)
+    expect(bookMerges().map((row) => row.totalMinutes)).toEqual(expected ? [7 + expected] : [])
+    expect(m.xp).toHaveBeenCalledTimes(expected ? 1 : 0)
+    expect(m.diamond).toHaveBeenCalledTimes(expected ? 1 : 0)
+  }
+
+  it.each([[0, 0], [29, 0], [30, 1], [40, 1], [90, 2], [600, 10]])(
+    'rounds %i quiet seconds once across a hidden hour',
+    async (shown, expected) => {
+      const view = await openReader()
+      seconds(Math.floor(shown / 2))
+      hide()
+      minutes(60)
+      hide(false)
+      seconds(Math.ceil(shown / 2))
+      view.unmount()
+      expectMinutes(expected)
+    },
+  )
+
+  it('keeps a completed Share when mounted and closed hidden', async () => {
+    hide()
+    const view = await openReader()
+    goToBackCover()
+    minutes(60)
+    view.unmount()
+    expectMinutes(0)
+    expect(artifactRows()).toHaveLength(1)
+  })
+
+  async function openRecording() {
+    const source = bookDoc()
+    Object.assign(source.pages[0], { audioUrl: 'https://example.org/page.mp3' })
+    putBook('family-1', 'book-1', source)
+    const view = await openReader()
+    goToPage(2)
+    const audio = view.container.querySelector('audio')!
+    vi.spyOn(audio, 'paused', 'get').mockReturnValue(false)
+    vi.spyOn(audio, 'pause').mockImplementation(() => {})
+    return { view, audio }
+  }
+
+  it('excludes loading, buffering, muted and stopped recording time', async () => {
+    const { view, audio } = await openRecording()
+    hide()
+    fireEvent.play(audio)
+    minutes(2)
+    for (const event of ['waiting', 'pause', 'ended', 'error']) {
+      fireEvent.playing(audio)
+      seconds(10)
+      fireEvent(audio, new Event(event))
+      minutes(2)
+    }
+    audio.muted = true
+    fireEvent.playing(audio)
+    minutes(2)
+    view.unmount()
+    expectMinutes(1)
+  })
+
+  it('counts overlapping visible, recorded and spoken intervals only once', async () => {
+    stubSpeech()
+    const speak = vi.spyOn(speechSynthesis, 'speak')
+    const { view, audio } = await openRecording()
+    fireEvent.playing(audio)
+    fireEvent.click(screen.getByRole('button', { name: 'Read aloud' }))
+    const [utterance] = speak.mock.calls[0]
+    act(() => utterance.onstart!(new Event('start') as SpeechSynthesisEvent))
+    seconds(25)
+    hide()
+    seconds(25)
+    fireEvent.ended(audio)
+    seconds(25)
+    act(() => utterance.onend!(new Event('end') as SpeechSynthesisEvent))
+    minutes(10)
+    view.unmount()
+    expectMinutes(1)
+  })
+
+  it('stops stale media from following a reader change', async () => {
+    stubSpeech()
+    const speak = vi.spyOn(speechSynthesis, 'speak')
+    const { view, audio } = await openRecording()
+    fireEvent.click(screen.getByRole('button', { name: 'Read aloud' }))
+    const [utterance] = speak.mock.calls[0]
+    hide()
+    fireEvent.playing(audio)
+    seconds(40)
+    m.identity.activeChild = LONDON
+    view.rerender(<BookReaderPage />)
+    fireEvent.playing(audio)
+    act(() => utterance.onstart!(new Event('start') as SpeechSynthesisEvent))
+    minutes(60)
+    view.unmount()
+    expectMinutes(1)
+  })
+
+  it('counts only started or resumed speech and ignores cancelled callbacks', async () => {
+    stubSpeech()
+    const speak = vi.spyOn(speechSynthesis, 'speak')
+    const view = await openReader()
+    goToPage(2)
+    const read = () => fireEvent.click(screen.getByRole('button', { name: 'Read aloud' }))
+    read()
+    const [first] = speak.mock.calls[0]
+    hide()
+    minutes(5)
+    act(() => first.onstart!(new Event('start') as SpeechSynthesisEvent))
+    seconds(10)
+    act(() => first.onpause!(new Event('pause') as SpeechSynthesisEvent))
+    minutes(5)
+    act(() => first.onresume!(new Event('resume') as SpeechSynthesisEvent))
+    seconds(10)
+    fireEvent.click(screen.getByRole('button', { name: 'Stop reading' }))
+    minutes(5)
+    read()
+    const [second] = speak.mock.calls[1]
+    act(() => second.onstart!(new Event('start') as SpeechSynthesisEvent))
+    act(() => first.onend!(new Event('end') as SpeechSynthesisEvent))
+    seconds(10)
+    act(() => second.onerror!(new Event('error') as SpeechSynthesisErrorEvent))
+    minutes(5)
+    view.unmount()
+    expectMinutes(1)
+  })
+
+  it('counts hidden Story Call time as before', async () => {
+    m.search = 'call=1'
+    const view = await openReader()
+    hide()
+    minutes(3)
+    view.unmount()
+    expectMinutes(3)
+  })
+
+  it('dates an exit while hidden after midnight by the local exit day', async () => {
+    clock = new Date(2026, 11, 25, 23, 58).getTime()
+    const view = await openReader()
+    seconds(45)
+    hide()
+    minutes(5)
+    view.unmount()
+    expectMinutes(1)
+    expect(hoursRows()[0].date).toBe('2026-12-26')
+  })
 })
 
 describe('BookReaderPage — the reader of record (child profile)', () => {
@@ -767,6 +941,8 @@ describe('BookReaderPage — one session per committed scope', () => {
     // The first read stays in the household it happened in; it is not
     // redirected, and not merged with the replacement's state.
     expect(hoursFamilies()).toEqual(['family-1', 'family-2'])
+    expect(m.books.get('family-1|book-1')?.totalMinutes).toBe(9)
+    expect(m.books.get('family-2|book-1')?.totalMinutes).toBe(9)
     expect(String(hoursRows()[0].notes)).toContain('The Brave Dog')
     expect(String(hoursRows()[1].notes)).toContain('A Second Household Book')
     expect(m.xp.mock.calls.map((call) => call[0])).toEqual(['family-1', 'family-2'])
@@ -822,6 +998,7 @@ describe('BookReaderPage — one session per committed scope', () => {
       [LONDON.id, 1],
       [LINCOLN.id, 1],
     ])
+    expect(bookMerges().map((row) => row.totalMinutes)).toEqual([8, 9, 10])
     // The third session is its own session and asks for its own award; the
     // per-child daily dedup key is unchanged, so the ledger — not the reader —
     // is what refuses the repeat.
