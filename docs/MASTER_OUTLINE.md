@@ -328,18 +328,38 @@ Ordered smallest → largest per `/docs/design-pass-v1/README.md` §Suggested im
 
 ## Architecture Notes
 
-### Top 5 Largest Files (Current)
+### Top 5 Largest Files (2026-12-26, `62f30d5`)
+
+From `npm run census:arch-audit`. Tests excluded.
+
 | File | Lines | Status |
 |---|---:|---|
-| `src/features/planner-chat/PlannerChatPage.tsx` | 2,620 | Still primary planner shell/state center; compact setup + chat drawer extracted to siblings (PlannerCompactSetup, PlannerChatDrawer) |
-| `src/features/books/BookEditorPage.tsx` | 2,263 | Grew with undo/redo + contextual action bar |
-| `src/features/quest/useQuestSession.ts` | 1,870 | Largest hook; future split candidate |
-| `src/features/avatar/MyAvatarPage.tsx` | 1,804 | Grew with Hero Hub Phase 1A — mission/Stonebridge promoted above armor row, launcher tiles added |
-| `src/features/shelly-chat/ShellyChatPage.tsx` | 611 | ARCH-09 FIXED — decomposed to a thin shell (`useShellyChatState` + `useShellyChatFlows` + actions/confirm layer); was 1,632 |
+| `src/features/quest/useQuestSession.ts` | 4,205 | Nearly doubled since October (2,275). Split the save-and-recovery lane first; design before moving, because it writes `hours`, XP and learner state |
+| `src/features/planner-chat/PlannerChatPage.tsx` | 4,051 | Next clean seam is still the three live-day-edit handlers → `useLiveDayEditHandlers` (`ARCH-02`) |
+| `src/features/build-studio/BuildStudioEditor.tsx` | 3,576 | New in November as one component. Four seams: attempt, save/recovery, challenges, spoken note |
+| `functions/src/ai/chat.ts` | 3,131 | Extract prompt builders, `buildQuestPrompt` first (`ARCH-01`) |
+| `src/features/books/BookEditorPage.tsx` | 2,505 | Clear section boundaries, low urgency (`ARCH-03`) |
 
 ### Decomposition Status
 - Today page, Kid Today view, Planner render layers, and Avatar subpanels have all been partially decomposed.
-- Remaining risk concentration is state-heavy files (`PlannerChatPage`, `useQuestSession`, `MyAvatarPage`).
+- Remaining risk concentration is state-heavy files (`useQuestSession`, `PlannerChatPage`, `BuildStudioEditor`).
+
+### December 2026 Architecture Review
+The top three risks, in order:
+
+1. **First load.** The whole app is one 4,744.79 kB chunk (1,418.97 kB gzipped). A throwaway build got it to 1,812.80 kB (574.43 kB gzipped) with lazy routes and Three.js out of the shell. Lazy routes alone reach 2,473.55 kB, so `ARCH-08` is not a prerequisite. Recommended fix for the month: `docs/review/prompts/PROMPT_BUNDLE_SPLIT.md`.
+2. **The weekly-plan prompt is written for one child and contradicts itself.** Its fixed text names Lincoln in London's plan, and orders routine items onto every day while also telling the model to rotate them. `docs/review/prompts/PROMPT_PLAN_PROMPT_SCOPE.md`.
+3. **The Mine's session hook** carries the most protected writes and is now the largest file.
+
+**Prompts.** `quest` loads what it uses. `shellyChat` loads the most context of the three and was not found to contradict itself, but was read only in outline. No prompt was changed.
+
+**Data model.** No overlapping collection was found that should be merged. The `workbookConfigs` readers that remain are the two converters, the data-review export and the ghost-child probe.
+
+**Tests.** The two worth writing first:
+- `workshop/workshopUtils.ts` — no test names it, and it writes game `hours` and day-log rows. Cover: the split by card type, no cards at all, an unknown card type, the day-log merge going through the guarded writer, and the extra speech row (a playtest with a voice note records about 10% more than its length). Rounding also means the parts may not add up to the session. Pin today's numbers and raise both with the owner; changing hours math is an owner decision. Its records are dated in UTC, so an evening game lands on tomorrow: that is `UX-412`, still open, and `UX-488` fixed the same thing for book reading.
+- `progress/program-completion/programCompletionRule.ts` — no test on `main` names it. It decides which cited reading can support a confirmed completion. Open PRs #1970 and #1991 each contain a suite for it, so start there. Cover: eligible citations, draft refusal reasons, and the retry and upgrade decisions.
+
+**Open audits.** The scheduled audits since 1 November were never merged. #2002 is the newest and covers the widest window.
 
 ### Book Editor Features
 - **Undo/Redo**: 20-entry history stack (`useEditorHistory`). Keyboard shortcuts: Ctrl+Z / Ctrl+Shift+Z. Tracks page-level changes (image add/remove, layout changes).
