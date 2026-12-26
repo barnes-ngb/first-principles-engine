@@ -6,9 +6,13 @@ Open **Emberwatch.html** directly in Chrome. This standalone prototype has no se
 
 - Tap a shining log and wait for the hero to reach it. Find the next one and tap the opening in the fence.
 - Choose **Start night**. Watch what happens at the gate, or tap the creature to chase it away.
-- If the lantern goes dark, tap the gap at dawn. The fallen planks are enough to repair it. The glint across the stream is a hint of a later adventure.
+- If the lantern goes dark, tap the gap at dawn. The fallen planks are enough to repair it.
+- After either first night, tap the glint across the stream. The watchtower bell comes home to the gatepost. Skip it to keep playing as before. An earlier save with a tower visit gets the bell automatically. A night already in progress keeps its original encounter.
+- Tap the gold bell in daylight. Choose **Pine** or **Gatepost**, then **Try**. The bell flashes and the tracks show how close the creature came. Tap the creature first to chase it away by hand. **Try again** lets you compare the last trail. Once the bell rings, **Apply** keeps the timing for future nights. **Undo** in the bell menu restores the previous timing once.
 - Choose **Try a rule** and compare two and three logs. Each practice village starts in the same place. **Leave test** discards the experiment. **Apply** changes future prices only. Tap a standing gate in daylight to take it down and recover its original wood. A free repair returns none.
 - **Pause** opens **Save & leave**. A reload from the same file offers **Continue**. No saves move between devices or into Build Studio. Local spoken clues depend on an installed English voice.
+
+If Apply fails, **Retry** repeats the same change. **Cancel** returns to practice. Reloading discards the pending change. If the game cannot read the slot at startup it protects the slot and offers temporary play only. Reopening loses that temporary play. Use a single window. The game checks for stale copies before writing, but local storage cannot guarantee exclusive access between simultaneous writers.
 
 ## What to test
 
@@ -18,4 +22,4 @@ The optional Node check uses a separate Chrome session and a local Playwright Co
 
 ## Boundaries
 
-This local experiment covers one valley, one repeating encounter and one editable rule. The map and starting supplies are fixed. The story beyond the lookout, a visual block editor, cloud saves, AI coaching and connections to learning records belong to later milestones. No app or family records are read or written.
+This local experiment covers one valley, one repeating encounter and two editable rules. The map and starting supplies are fixed. A visual block editor, cloud saves, AI coaching and connections to learning records belong to later milestones. No app or family records are read or written.

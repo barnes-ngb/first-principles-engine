@@ -28,6 +28,15 @@ header{justify-content:space-between;min-height:52px}
 #testLabel{top:2%;background:#172638ed;border:1px solid #9df7f5;color:#aaf9ff;border-radius:99px;padding:5px 14px;font-size:14px}
 #stage.practice{box-shadow:0 0 0 3px #79ece3}
 #toast{bottom:4%;background:#101e29f5;padding:8px 16px;border-radius:12px;color:#fff4c4;font-weight:800}
+#stage.approach #toast{top:17%;bottom:auto}
+#path{width:100%;border-radius:12px;background:#0f2129;image-rendering:pixelated}
+#sentence{margin:12px 0;color:var(--sun)}
+#speak{margin:0 0 8px;width:auto}
+@media(max-height:720px){
+ #menu:has(#path){padding:10px 18px}
+ #menu:has(#path) :is(h2,p,.group,small,#sentence){margin:4px 0}
+ #menu:has(#path) button{margin-top:4px;min-height:42px;padding:6px 8px}
+}
 footer{position:relative;justify-content:space-between;min-height:62px;gap:10px}
 #mission{display:flex;flex:1;align-items:center;gap:12px}
 #goal{font-weight:800;font-size:clamp(16px,1.55vw,21px)}
@@ -105,6 +114,9 @@ const canvas=$('world'), W=480,H=270;
 let ctx=canvas.getContext('2d');
 const PI=Math.PI,sin=Math.sin,cos=Math.cos,floor=Math.floor,round=Math.round,abs=Math.abs;
 const icons={
+ pine:'<path d="M12 2 5 11h3l-5 7h18l-5-7h3Z" fill="#438871"/><path d="M12 18v4"/>',
+ post:'<path d="M6 21V6l6-4 6 4v15M4 9h16v4H4z" fill="#b37943"/>',
+ bell:'<path d="M5 16v-6a7 7 0 0114 0v6l2 2H3zM10 21h4" fill="#f2ac34" stroke="#ffdf83"/>',
  log:'<path fill="#ae5a32" stroke="#633524" d="M2 14L14 4Q23 3 22 12L10 21Z"/><path stroke="#ffb756" stroke-width="2" d="M4 13L16 5M11 17L21 9"/><circle cx="7" cy="17" r="5" fill="#f9c270" stroke="#733d25" stroke-width="2"/><circle cx="7" cy="17" r="2" fill="#bf7040"/>',
  sun:'<circle cx="12" cy="12" r="5" fill="currentColor"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>',
  moon:'<path d="M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z" fill="currentColor"/>',
@@ -266,6 +278,30 @@ const valley=paintMap();
 
 // One local prototype slot. Tests never write a trial into this slot.
 const KEY='emberwatch.firstNight.demo.v1', DAY=80, NIGHT=17;
+const marks={pine:3,post:8}, names={pine:'pine',post:'gatepost'}, RETREAT=1.4;
+const bellTest=()=>trial==='bell';
+const turning=()=>g.phase==='night'&&g.clock>=marks[g.activeBell];
+function crossed(rule,before,after){return before<marks[rule]&&marks[rule]<=after}
+let audio;
+// Unlock Web Audio on a gesture. Gameplay never waits on the sound device.
+document.addEventListener('click',()=>{
+ if(!g.seen||!window.AudioContext)return;
+ try{
+  audio??=new AudioContext();
+  if(audio.state==='suspended')audio.resume().catch(()=>{})
+ }catch{/* Silent browser */}
+});
+function chime(){
+ if(audio?.state!=='running')return;
+ const t=audio.currentTime;
+ for(const [hz,level] of [[787,.09],[1638,.036],[2460,.014]]){
+  const wave=audio.createOscillator(),volume=audio.createGain();
+  wave.frequency.value=hz;
+  volume.gain.setValueAtTime(0,t);volume.gain.linearRampToValueAtTime(level,t+.008);
+  volume.gain.exponentialRampToValueAtTime(.0001,t+.85);
+  wave.connect(volume).connect(audio.destination);wave.start(t);wave.stop(t+.86)
+ }
+}
 const closeTo=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 function morning(price=2,day=1){
  return {schema:1,day,price,wood:0,taken:0,invested:0,gate:false,lit:true,damage:false,phase:'day',clock:0,started:false,
@@ -275,7 +311,8 @@ let revision=null, storageOK=true, conflict=false;
 function valid(g){
  return g?.schema===1&&Number.isInteger(g.day)&&g.day>0&&[2,3].includes(g.price)&&[0,2,3].includes(g.invested)&&(!g.invested||g.gate)&&Number.isInteger(g.wood)&&g.wood>=0&&Number.isInteger(g.taken)&&g.taken>=0&&g.taken<=31&&
  ['day','night','dawn'].includes(g.phase)&&Number.isFinite(g.clock)&&g.clock>=0&&g.clock<=(g.phase==='night'?NIGHT:DAY)&&
- ['gate','lit','damage','started','seen'].every(k=>typeof g[k]==='boolean')&&Number.isFinite(g.hero?.x)&&Number.isFinite(g.hero.y)&&g.hero.x>=0&&g.hero.x<=W&&g.hero.y>=0&&g.hero.y<=H&&['','held','out','chased'].includes(g.outcome)
+ ['gate','lit','damage','started','seen'].every(k=>typeof g[k]==='boolean')&&Number.isFinite(g.hero?.x)&&Number.isFinite(g.hero.y)&&g.hero.x>=0&&g.hero.x<=W&&g.hero.y>=0&&g.hero.y<=H&&['','held','out','chased','rang'].includes(g.outcome)&&
+ ['bell','activeBell','undoBell'].every(k=>g[k]===undefined||(g.seen&&['pine','post'].includes(g[k])))
 }
 function status(text){$('status').hidden=!text;$('status').textContent=text}
 function snapshot(){
@@ -285,6 +322,7 @@ function snapshot(){
   const g=JSON.parse(revision).world;
   if(g?.schema===1&&g.invested===undefined)g.invested=0;
   if(!valid(g))throw Error('Unreadable save');
+  if(g.seen)g.bell??='post';
   return g;
  }catch{
   storageOK=false;status('Temporary play only. Could not open local storage. Existing saves are untouched.');return null
@@ -296,14 +334,26 @@ function freezeConflict(){
  conflict=true;storageOK=false;status('This copy is out of date. Another window saved a change.');
  panel('A newer village is saved','This window stopped so it won’t overwrite the newer village.',[['Open latest save',()=>location.reload()]])
 }
-function checkpoint(){
+function checkpoint(candidate=world){
  if(!storageOK)return false;
  try{
   if(localStorage.getItem(KEY)!==revision){freezeConflict();return false}
-  const data=JSON.stringify({world});
+  const data=JSON.stringify({world:candidate});
   if(revision!==data){localStorage.setItem(KEY,data);revision=data}
+  status('');
   return true
- }catch{storageOK=false;status('Save unavailable. Keep this tab open to keep playing.');return false}
+ }catch{status('Could not save. Keep this tab open and retry.');return false}
+}
+// Keep the live village and the practice copy separate until storage accepts the change.
+function commit(candidate,message,cancel=closePanel){
+ if(checkpoint(candidate)){
+  world=candidate;trial=false;closePanel();swap(world);say(message,3);return
+ }
+ if(conflict)return;
+ const discard=()=>{if(storageOK&&revision===JSON.stringify({world}))status('');cancel()};
+ panel('Change not saved',storageOK?'Your old save is safe. Retry this change or cancel it.':'Could not open your save. Reopening will discard temporary play.',[
+  [storageOK?'Retry':'Reopen saved village',()=>storageOK?commit(candidate,message,cancel):location.reload(),'gold'],['Cancel',discard]
+ ],'','Local save',discard)
 }
 window.addEventListener('storage',e=>{if(storageOK&&(e.key===KEY||e.key===null)&&e.newValue!==revision)freezeConflict()});
 function say(msg,secs=2){
@@ -320,20 +370,26 @@ function swap(copy){
 function saveAction(){if(!trial)checkpoint();refresh()}
 function nextDay(){
  if(route.length&&job){say('Let your hero finish first.');return}
- g.day++;g.taken=0;g.started=false;g.phase='day';g.clock=0;g.outcome='';
+ g.day++;g.taken=0;g.started=false;g.phase='day';g.clock=0;g.outcome='';delete g.activeBell;
  clearMove();saveAction();say('Fresh logs have washed ashore.')
 }
 function night(){
- clearMove();g.started=true;g.clock=0;g.phase='night';saveAction();say(g.gate?'Watch the gate hold!':'Tap the creature to chase it away!')
+ clearMove();g.started=true;g.clock=0;g.phase='night';
+ if(g.seen)g.activeBell=g.bell;
+ saveAction();say(g.activeBell?'Watch the '+names[g.activeBell]+'!':g.gate?'Watch the gate hold!':'Tap the creature to chase it away!')
 }
 function dawn(outcome){
+ if(bellTest()&&outcome==='chased')missedAt=g.clock;
  clearMove();g.outcome=outcome;g.phase='dawn';g.clock=0;
  if(outcome==='out'){g.damage=true;g.lit=false;g.gate=false}
+ if(outcome==='rang'||(outcome==='chased'&&g.activeBell)){saveAction();return}
  saveAction();say(outcome==='out'?'Salvage the loose planks at the gate.':outcome==='held'?'Your gate held!':'You chased it away!',3);
 }
+function approach(k){return {x:219-32*sin(k/9*PI),y:265-79*k/9}}
 function raider(){
- let k=g.clock;
- if(k<9)return {x:219-32*sin(k/9*PI),y:265-79*k/9};
+ const k=g.clock,mark=marks[g.activeBell];
+ if(turning())return approach(mark*Math.max(0,1-(k-mark)/RETREAT));
+ if(k<9)return approach(k);
  if(g.gate)return {x:219+4*sin(k*4),y:187+2*cos(k*6)};
  let s=(k-9)/(NIGHT-9);return{x:219-8*s,y:186-70*s}
 }
@@ -350,7 +406,7 @@ function repair(){
   return
  }
  if(g.phase==='night'&&g.clock>=9){say('It slipped past! Tap the creature.');return}
- if(!g.damage&&g.wood<g.price){say('Gather '+(g.price-g.wood)+' more '+(g.price-g.wood===1?'log.':'logs.'));return}
+ if(!g.damage&&g.wood<g.price){say(g.phase==='dawn'?'Choose New day for fresh logs.':'Gather '+(g.price-g.wood)+' more '+(g.price-g.wood===1?'log.':'logs.'));return}
  g.invested=g.damage?0:g.price;g.wood-=g.invested;
  g.gate=true;g.lit=true;g.damage=false;burst(219,161,'#ffdf63');
  say('Gate ready!');saveAction()
@@ -389,14 +445,21 @@ function gather(i){
 function tap(x,y){
  if($('menu').open||document.hidden)return;
  let pos=point(x,y);
- if(g.phase==='night'&&closeTo(pos,point(raider().x,raider().y-8))<28){
+ if(g.phase==='night'&&!turning()&&closeTo(pos,point(raider().x,raider().y-8))<28){
   burst(x,y,'#eba7ff');dawn('chased');return
  }
+ if(bellTest())return;
+ if(!trial&&g.seen&&g.phase!=='night'&&closeTo(pos,point(244,144))<17){bellMenu();return}
  if(abs(x-219)<31&&y>=143&&y<195){walk(point(219,157),repair);return}
  let i=logs.findIndex(([a,b],n)=>!(g.taken&(1<<n))&&Math.hypot(a-x,b-y-6)<20);
  if(i>=0){walk(point(logs[i][0],logs[i][1]),()=>gather(i));return}
  if(closeTo(pos,point(402,50))<23){
-  walk(point(399,80),()=>{g.seen=true;saveAction();say('An old lookout! A bell once hung here.',3)});return
+  walk(point(399,80),()=>{
+   if(trial){say('Visit the tower in your village to find the bell.');return}
+   if(!g.seen&&g.day===1&&g.phase!=='dawn'){say('A sleeping bell! Come back at dawn.');return}
+   g.seen=true;g.bell??='post';saveAction();burst(244,144,'#ffe380');
+   say('Watchtower bell! Tap the gold bell by the gate in daylight.',4)
+  });return
  }
  if(closeTo(pos,lamp)<16){say(g.lit?'Keep the camp light safe.':'Tap the broken gate to repair camp.');return}
  if(x>113&&x<185&&y<101){say('Home sweet home.');return}
@@ -425,15 +488,29 @@ function tick(dt){
  }
  if(menu.open||!g.started||g.phase==='dawn')return;
  const old=g.clock;
- g.clock+=dt;
+ g.clock+=bellTest()?2*dt:dt;
  if(g.phase==='day'&&g.clock>=DAY)night();
  else if(g.phase==='night'){
+  if(turning()){
+   if(crossed(g.activeBell,old,g.clock)){
+    burst(244,144,'#fff497');refresh();if(!trial)checkpoint();
+    try{chime()}catch{/* The visual cue still works without audio. */}
+   }
+   if(g.clock>=marks[g.activeBell]+RETREAT)dawn('rang');
+   return
+  }
   if(g.gate&&old<9&&g.clock>=9){burst(219,180,'#ffc67b');flash=.45;say('The gate stopped it!')}
   if(g.clock>=NIGHT)dawn(g.gate?'held':'out')
  }
  if(floor(old)!==floor(g.clock)){refresh();if(!trial)checkpoint()}
 }
 function task(){
+ if(g.activeBell){
+  const where='the '+names[g.activeBell];
+  if(turning()||g.outcome==='rang')return ['Bell rang at '+where+'!',bellTest()?'Follow the tracks. Try another spot or keep this rule.':g.damage?'It turned back. Tap the broken gate at dawn for a free repair.':'The creature turned back. Your lantern is safe.'];
+  if(g.phase==='night')return ['Watch '+where,'The bell will ring there. Tap the creature to chase it sooner.'];
+  if(g.outcome==='chased'&&(bellTest()||!g.damage))return ['You chased it away!','It never reached '+where+', so the bell stayed quiet.']
+ }
  if(g.phase==='night')return g.gate?['The gate is up','Watch the forest path, or tap the creature to chase it.']:['Protect the lantern!','Tap the purple creature before it reaches camp.'];
  if(g.damage)return ['Patch the broken gate','Tap the gap to reuse fallen planks and relight camp.'];
  if(g.phase==='dawn'&&!g.gate&&g.outcome!=='chased')return ['Plan your next gate','Start a new day or tap the gap to rebuild.'];
@@ -458,9 +535,19 @@ function refresh(){
  $('time').style.width=(100-100*t/(isNight?NIGHT:DAY))+'%';
  $('time').style.background=isNight?'#b4a2ff':t>DAY-14?'#fa955b':'#ffd365';
  $('stage').classList.toggle('practice',trial);$('testLabel').hidden=!trial;
+ $('stage').classList.toggle('approach',isNight);
+ if(bellTest()){
+  $('testLabel').textContent='Practice · Bell at the '+names[g.bell];
+  $('quick').hidden=false;
+  button('quick','rule','Try again',bellMenu);
+  button('rules','leave','Leave test',exitTrial);
+  button('action','check','Apply',confirmApply,g.outcome!=='rang');
+  return
+ }
  $('testLabel').textContent='Practice · Gate costs '+g.price+' logs';
  button('rules',trial?'leave':'rule',trial?'Leave test':'Try a rule',trial?exitTrial:ruleMenu);
  $('quick').hidden=!trial||isNight;
+ if(!trial&&g.seen&&!isNight){$('quick').hidden=false;button('quick','bell','Bell',bellMenu)}
  if(trial&&!isNight)button('quick',isDawn?'rule':'moon',isDawn?'Retest':'Start night',isDawn?ruleMenu:startPrompt);
  if(trial)button('action','check','Apply',confirmApply);
  else if(isNight)button('action','sound','Hear clue',hint);
@@ -468,7 +555,9 @@ function refresh(){
  else button('action','moon','Start night',startPrompt);
 }
 function hint(){
- const text=task().join('. ');say(task()[1],4);
+ say(task()[1],4);speak(task().join('. '))
+}
+function speak(text){
  if('speechSynthesis' in window){
   const s=window.speechSynthesis;s.cancel();
   const voice=s.getVoices().find(v=>v.localService&&v.lang.startsWith('en'));
@@ -505,28 +594,78 @@ function ruleMenu(){
  const choose=n=>{price=n;$('two').setAttribute('aria-pressed',n===2);$('three').setAttribute('aria-pressed',n===3)};
  $('two').onclick=()=>choose(2);$('three').onclick=()=>choose(3);choose(price)
 }
+let missedAt=0,previousTrail=0;
+function bellMenu(){
+ if(!trial){
+  if(route.length&&job){say('Let your hero finish first.');return}
+  checkpoint();if(conflict)return;
+  previousTrail=0
+ }
+ let rule=g.bell;
+ const actions=[['Try',()=>{
+  if(bellTest()&&g.phase==='dawn')previousTrail=g.outcome==='rang'?marks[g.bell]:missedAt;
+  closePanel();trial='bell';
+  swap({...world,hero:{...world.hero},bell:rule,phase:'night',clock:0,outcome:'',activeBell:rule,started:true})
+ },'gold']];
+ if(!trial&&world.undoBell)actions.push(['Undo',()=>{
+  const next={...world,bell:world.undoBell};delete next.undoBell;
+  commit(next,'Bell restored to the '+names[next.bell]+'.')
+ }]);
+ actions.push(['Cancel',closePanel]);
+ panel('When should it ring?','When the creature reaches…',actions,
+  '<div class="group"><button id="pine">'+icon('pine')+'Pine</button><button id="post">'+icon('post')+'Gatepost</button></div>'+
+  '<canvas id="path" width="184" height="70" aria-label="Forest path to the gate"></canvas>'+
+  '<div id="sentence"></div><button id="speak">'+icon('sound')+' Hear clue</button>'+
+  (!trial&&world.undoBell?'<small>Undo brings back the '+names[world.undoBell]+'.</small>':''),
+  'Watchtower · Home bell at the '+names[world.bell]);
+ function select(k){
+  rule=k;
+  for(const id of ['pine','post'])$(id).setAttribute('aria-pressed',id===rule);
+  $('sentence').innerHTML='At the '+names[rule]+' &nbsp; → &nbsp; '+icon('bell')+' Ring the bell';
+  const c=$('path').getContext('2d');
+  c.drawImage(valley,106,130,184,140,0,0,184,70);
+  const main=ctx;ctx=c;c.save();c.scale(1,.5);c.translate(-106,-130);
+  drawGate();c.restore();ctx=main;
+  const p=approach(marks[k]);
+  c.lineWidth=3;c.beginPath();c.ellipse(p.x-106,(p.y-130)/2,11,5,0,0,PI*2);
+  c.strokeStyle='#493220';c.stroke();c.lineWidth=2;c.strokeStyle='#ffec80';c.stroke()
+ }
+ $('pine').onclick=()=>select('pine');$('post').onclick=()=>select('post');select(rule);
+ $('speak').onclick=()=>speak('How close will you let it come? At the '+names[rule]+', ring the bell.')
+}
 function exitTrial(){
  closePanel();trial=false;swap(world);say('Back home · Your test stayed separate.')
 }
 function confirmApply(){
+ if(bellTest()){
+  if(g.outcome!=='rang')return;
+  const rule=g.bell;
+  panel('Ring at the '+names[rule]+'?','Only the bell changes. The next creature will turn here.',[
+   ['Apply to my village',()=>commit(world.bell===rule?world:{...world,bell:rule,undoBell:world.bell},'Bell set to the '+names[rule]+'.') ,'gold'],
+   ['Keep testing',closePanel],['Leave test',exitTrial]
+  ],'','Watchtower bell');
+  return
+ }
  const cost=g.price;
  panel('Use '+cost+' logs?','Only the price of future gates will change. Your village, day and wood stay as they were.',[
-  ['Apply to my village',()=>{world.price=cost;exitTrial();saveAction();say('New gates cost '+cost+' logs.'+(world.gate?' Tap your gate to rebuild.':''),3);},'gold'],
+  ['Apply to my village',()=>commit({...world,price:cost},'New gates cost '+cost+' logs.'+(world.gate?' Tap your gate to rebuild.':'')),'gold'],
   ['Keep testing',closePanel],['Leave test',exitTrial]
  ],'','Change a rule')
 }
 function pauseGame(){
  if(conflict)return;
- if(!trial)checkpoint();
+ const savedNow=!trial&&checkpoint();
  if(conflict)return;
  const actions=[['Resume',closePanel,'gold']];
- if(trial)actions.push(['Choose another price',ruleMenu],['Leave test',exitTrial]);
- else if(storageOK)actions.push(['Save & leave',()=>{if(checkpoint())rest();else if(!conflict)pauseGame()}]);
+ if(bellTest())actions.push(['Try again',bellMenu],['Leave test',exitTrial]);
+ else if(trial)actions.push(['Choose another price',ruleMenu],['Leave test',exitTrial]);
+ else if(savedNow)actions.push(['Save & leave',rest]);
+ else if(storageOK)actions.push(['Retry',pauseGame]);
  actions.push(['How to play',instructions]);
- panel('Paused',trial?'Your village is waiting. Only Apply changes the gate price.':storageOK?'Saved in this browser on this device.':'Temporary play. Local storage is unavailable.',actions,'','Local prototype · '+(trial?'Practice':'Day '+g.day))
+ panel('Paused',trial?'Your village is waiting. Only Apply changes your rule.':savedNow?'Saved in this browser on this device.':'Progress not saved. Keep this tab open.',actions,'','Local prototype · '+(trial?'Practice':'Day '+g.day))
 }
 function instructions(){
- panel('Keep the light on','Tap a log to collect it. Tap the opening in the fence to build a gate. At night the gate stops the creature, or you can tap it to chase it away. If it breaks through, tap the gap at dawn for a free repair.',[['Back',pauseGame,'gold']],'<p>Try a rule lets you test a new gate cost away from your village.</p>')
+ panel('Keep the light on','Tap a log to collect it. Tap the opening in the fence to build a gate. At night the gate stops the creature, or you can tap it to chase it away. If it breaks through, tap the gap at dawn for a free repair.',[['Back',pauseGame,'gold']],'<p>Try a rule lets you test a new gate cost. Visit the tower after your first night, then tap the gold bell to choose where the creature turns back.</p>')
 }
 function rest(){
  panel('Emberwatch','Day '+world.day+' · '+world.wood+' logs · '+(world.gate?'Gate standing':world.damage?'Gate needs repair':'Open gate'),[
@@ -535,7 +674,7 @@ function rest(){
 }
 function resetPrompt(){
  panel('Start over?','Starting a new village replaces this prototype save on this device.',[
-  ['Keep my village',rest,'gold'],['Replace village',()=>{world=morning();swap(world);if(checkpoint()||!conflict)closePanel()}]
+  ['Keep my village',rest,'gold'],['Replace village',()=>commit(morning(),'A new morning!',rest)]
  ],'','New village',rest)
 }
 $('pause').onclick=pauseGame;$('hint').onclick=hint;
@@ -633,6 +772,30 @@ function drawLamp(){
  box(206,98,11,12,'#402e33');box(207,100,9,7,g.lit?'#ffb52b':'#59444a');
  box(209,100,4,6,g.lit?'#ffff94':'#493f49');box(205,97,13,3,'#573140');box(208,94,7,3,'#663144');box(210,92,3,3,'#ffbc49')
 }
+function drawBell(){
+ const ring=turning(),x=244+(ring?round(4*sin(elapsed*21)):0);
+ box(238,130,4,29,'#54322d');box(239,130,2,27,'#f1ac58');
+ box(235,129,18,4,'#5d3922');box(236,129,16,1,'#ffc765');
+ glow(x,144,ring?36:20,ring?'#fff5a7':'#ffcf5588');
+ for(const [y,w,c] of [[133,3,'#593120'],[136,6,'#593120'],[139,8,'#593120'],[144,10,'#593120'],[148,4,'#593120'],[135,2,'#fff7bd'],[137,4,'#ffd760'],[140,6,'#ed9621'],[145,8,'#ffe574'],[148,2,'#ffd44f']])box(x-w,y,2*w,4,c);
+ box(x-4,138,3,6,'#fff7bf');
+ if(ring)for(const d of [-1,1])for(const i of [-1,0,1])line(x+d*12,142+i*5,x+d*19,142+i*10,'#fff9bf',2);
+ else sparkle(x+8,135,2+round(sin(elapsed*4)),'#ffffca');
+ if(!bellTest()&&g.phase!=='night'&&g.outcome!=='rang')return;
+ const mark=marks[g.activeBell];
+ if(!mark)return;
+ function prints(end,color,offset){
+  for(let k=.4;k<=end;k+=.6){
+   const p=approach(k);oval(p.x+offset+2*sin(5*k),p.y,2,1.5,color)
+  }
+ }
+ if(bellTest())prints(previousTrail,'#fff9da80',-6);
+ const end=g.phase==='night'?Math.min(mark,g.clock):g.outcome==='rang'?mark:missedAt;
+ prints(end,'#fff6b7',0);
+ const p=approach(mark),lit=ring||g.outcome==='rang';
+ oval(p.x,p.y,12,5,lit?'#fff9ac':'#8bf9ed');oval(p.x,p.y,9,3,'#3f3037');
+ if(lit)sparkle(p.x,p.y-5,5,'#fff8b6')
+}
 function draw(){
  ctx.drawImage(valley,0,0);
  for(let i=0;i<74;i++){
@@ -654,7 +817,7 @@ function draw(){
   for(let i of [-18,18]){glow(150+i,81,24,'#ffbd4f91');box(147+i,79,6,5,'#ffdc6d')}
   for(let k of [198,240]){glow(k,156,19,'#ffc2399c');box(k-1,154,3,4,'#fff699')}
  }
- if(g.phase==='dawn'||g.day>1||g.seen){
+ if(!g.seen&&(g.phase==='dawn'||g.day>1)){
   glow(402,51,19,'#fff5798c');sparkle(402,51,3+round(2*sin(elapsed*4)),'#fff8ad');
  }
  for(let i=0;i<logs.length;i++){
@@ -663,9 +826,11 @@ function draw(){
    if(g.phase==='day'&&!g.gate&&!g.damage&&g.wood<g.price&&(i<2||((g.taken&3)===3&&i===2)))arrow(x,y-27)
   }
  }
+ if(g.seen)drawBell();
  if(g.phase==='night'){
   const m=raider();shadow(m.x,m.y,12);glow(m.x,m.y-8,24,'#dc54ff8c');
   ctx.save();ctx.translate(round(m.x),round(m.y-abs(sin(elapsed*8))*3));ctx.scale(2,2);
+  if(turning())ctx.scale(-1,1);
   sprite(imp,0,0,{'#':'#251836',l:'#e0a1f9',p:'#9b5bc6',d:'#5f3984',y:'#ffeb83',f:'#fffad7'});ctx.restore()
  }
  const x=round(g.hero.x),y=round(g.hero.y),bob=route.length?round(2*abs(sin(elapsed*13))):round(.6+.6*sin(elapsed*3));
