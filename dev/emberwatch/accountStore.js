@@ -25,9 +25,18 @@ export function validateRow(row,owner,remote=false) {
 
 // Access is read in the same transaction as the world. Every accepted operation
 // is retained under its own immutable id, including the previous good snapshot.
-export function accountRepository({db, familyId, childId, enrollment, capability, authorize, allowed}) {
-  check(db.app.options.projectId === 'demo-emberwatch' &&
-    [familyId,childId].every(value => typeof value === 'string' && /^[\w-]+$/.test(value)))
+export function accountRepository(options) {
+  check(options.db.app.options.projectId === 'demo-emberwatch')
+  return repository(options)
+}
+
+export function tabletRepository(options) {
+  check(options.db.app.options.projectId === 'barneshome-3dfbb')
+  return repository(options)
+}
+
+function repository({db, familyId, childId, enrollment, capability, authorize, allowed}) {
+  check([familyId,childId].every(value => typeof value === 'string' && /^[\w-]+$/.test(value)))
   const owner = familyId+'/'+childId+'/valley'
   const head = doc(db,'families',familyId,'emberwatchWorlds',childId)
   const operation = op => doc(head,'operations',op)
