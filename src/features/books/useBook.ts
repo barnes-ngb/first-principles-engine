@@ -410,6 +410,8 @@ export interface UseBookOptions {
    * is deliberately left as the book-owned legacy figure it has always been.
    */
   suppressEditingHours?: boolean
+  /** The reader already adds its rounded session minutes to the book. */
+  readerOwnsTotal?: boolean
 }
 
 export function useBook(
@@ -473,6 +475,7 @@ export function useBook(
    * which is exactly the capture wanted here.
    */
   const suppressEditingHoursRef = useRef(options?.suppressEditingHours === true)
+  const readerOwnsTotalRef = useRef(options?.readerOwnsTotal === true)
 
   // Reset session timer on mount
   useEffect(() => {
@@ -602,12 +605,8 @@ export function useBook(
   //
   // ── The one thing a READER opts out of (`UseBookOptions`) ─────────────────
   //
-  // The `totalMinutes` merge below runs in BOTH modes: it is the book's own
-  // cumulative context, and a read is time spent on the book. Only the
-  // `logBookHours` emission — which says the minutes were spent EDITING pages,
-  // and claims Art hours alongside them — is suppressed for a host that edits
-  // nothing. The effect itself, its deps, the merge, the arithmetic and the
-  // order are untouched.
+  // Suppressing editing alone keeps the hook's book total. BookReaderPage
+  // also owns that total, using the same eligible intervals as reading hours.
   useEffect(() => {
     // Read the mount-bound mode HERE, in the effect body, and let the cleanup
     // close over the primitive. The value cannot change — `suppressEditingHours`
@@ -615,6 +614,7 @@ export function useBook(
     // cleanup no longer reads a ref whose value a reader of this code (or the
     // hooks lint) would have to take on trust.
     const suppressEditingHours = suppressEditingHoursRef.current
+    if (suppressEditingHours && readerOwnsTotalRef.current) return
     return () => {
       const elapsed = Math.round((Date.now() - sessionStartRef.current) / 60000)
       if (elapsed >= 1 && !hoursLoggedRef.current && book) {
