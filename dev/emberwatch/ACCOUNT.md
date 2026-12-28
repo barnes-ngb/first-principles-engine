@@ -2,6 +2,16 @@
 
 Local engineering trial with synthetic identities only. Use the separate [browser-only fixture](README.md) for the earlier simulated account. Neither trial imports preview games, enables family access or changes the ordinary app’s game list.
 
+## Courier’s Gardens · FEAT-257 · local only
+
+Use the account emulator below with a disposable group. Open a village with a mailbox, or find the tower after night one and try the [lantern](README.md). After a real night reveals the bag, collect the bridge letter. In daylight, tap the mailbox or its stamp invitation. Bell remains available separately.
+
+Pick the stamp to compare and a bed for each branch. **Try both** delivers Moon and Sun in order. Change a choice to clear the test. **Day** and **Night** only change the practice view. **Hear clue** uses a local English voice when available. **See example** runs a separate mixed bed and **Back to my rule** restores the draft. Only a complete direct test enables **Apply**. Leave to discard. Undo restores one previous planting or the unopened mailbox.
+
+The existing schema 2 snapshot gains optional `garden` and `undoGarden` only through a garden change. Each rule contains `stamp`, `then` and `else`. A null undo target means unopened. After Undo the target is absent. Plots, deliveries, examples and drafts are never stored. The demo uses existing checkpoint, retry, account conflict and history paths.
+
+Older readers reject these keys. Regular and private builds keep rejecting them and cannot enable this editor. Never copy these synthetic saves into family storage. Before any rollout, account for pending offline and trial copies, upgrade every reader or isolate incompatible histories, and test reopen and rollback. Never rewrite a confirmed operation to remove fields.
+
 ## Regular Build Studio · FEAT-256
 
 The regular child chooser loads `Release.jsx` separately from the other games. The signed-in family must match the app session and the resolved child’s family. The existing opt-in at `families/{uid}/settings/buildStudio_{childId}` must name this child and have `enabled: true`. A separately approved `families/{uid}/settings/emberwatchRelease` document must contain exactly `schema: 1`, the matching `familyId`, the matching `childId` and `enabled: true`. The page creates neither setting. Fresh server snapshots open the card and every account transaction checks both settings again. Cached, pending, disabled or failed permission reads close access. The shared family database rules are unchanged. This is an app restriction within a family login.

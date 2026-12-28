@@ -1,4 +1,5 @@
 import { DAY, NIGHT, morning, marks } from './rules.js'
+import { validGarden } from './gardens.js'
 
 function requireValid(ok) {
   if (!ok) throw new Error('Cannot verify this village')
@@ -6,6 +7,7 @@ function requireValid(ok) {
 
 export function restore(source) {
   const g = structuredClone(source)
+  requireValid(g && validGarden(g))
   if (g?.schema === 1) {
     g.schema = 2
     g.ruleRevision ??= 0
@@ -34,7 +36,7 @@ export function restore(source) {
       Number.isFinite(g.chaseAt) && g.chaseAt >= 0 && g.chaseAt < marks[g.activeBell])) &&
     (g.courier === undefined || (g.seen && ['clue','mailbox'].includes(g.courier))) &&
     Object.keys(g).every(k => Object.hasOwn(morning(), k) ||
-      ['activeBell','bell','undoBell','activeShine','shine','undoShine','chaseAt','courier'].includes(k)))
+      ['activeBell','bell','undoBell','activeShine','shine','undoShine','chaseAt','courier','garden','undoGarden'].includes(k)))
   return g
 }
 
