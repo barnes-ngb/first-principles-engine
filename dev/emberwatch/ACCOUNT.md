@@ -80,9 +80,9 @@ The unchanged Firestore rules enforce the family UID. Child separation is an app
 
 Run `npm test -- --run dev/emberwatch` for focused tests. The transaction double exercises deterministic failures. Use the separate emulator trial above to exercise the SDK, rules and independent browser stores.
 
-## The Lost Courier · FEAT-261 · local only
+## The Lost Courier · FEAT-261 · staged release
 
-The synthetic account entry opts into both entrances. Start a village deliberately, choose Follow Pip during daylight and confirm Follow Pip & save. Alternatively finish a Firefly round, guide a traveler on the practice copy and choose to enter. Firefly keeps its existing browser slot. Entering requires the usual game claim, verified village and collision checks. The trial, garden preview and ordinary app builds do not opt into new river writes. The ordinary app's writer flag is `VITE_EMBERWATCH_OUTING=true` at build time. Leave it unset for the reader stage.
+The synthetic account entry opts into both entrances. Start a village deliberately, choose Follow Pip during daylight and confirm Follow Pip & save. Alternatively finish a Firefly round, guide a traveler on the practice copy and choose to enter. Firefly keeps its existing browser slot. Entering requires the usual game claim, verified village and collision checks. The trial and garden preview keep river writes off. Ordinary app builds default to reader only. The ordinary app's writer flag is `VITE_EMBERWATCH_OUTING=true` at build time. Leave it unset for the reader stage.
 
 The optional schema-2 `river` map travels with the original village. Each visit checkpoints the whole world locally. Gatherers share the five daily shore logs and the same pack, with no extra resources or changes to gate costs. The valley clock pauses on the river screen. Pip works there only while visible, outside teaching and saving. On return jobs use actual stock and progress. One active job can be replaced by another, with previously tested plans available to reuse. Replaying the landing keeps the lighted dock.
 
