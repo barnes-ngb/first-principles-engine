@@ -199,3 +199,48 @@ describe('account continuity',()=>{
     expect(()=>accountRepository({...options,db:{app:{options:{projectId:'other'}}}})).toThrow()
   })
 })
+
+it('retries an exact paired river milestone after a lost reply and protects newer work',async()=>{
+  const {river,assign,takeLog,project}=await import('./outing')
+  const a=device(), b=device(sessionStorage)
+  const visit=a.open(await a.inspect())
+  const g={...morning(),river:river()}
+  g.river.tried=1
+  assign(g.river,'wood',{target:3,repeat:true})
+  takeLog(g)
+  takeLog(g)
+  takeLog(g)
+  project(g,'bridge')
+  visit.save(g)
+  fault='lost'
+  expect(await visit.milestone()).toBe(false)
+  const id=records.get(a.accountKey).id
+  expect(()=>visit.save(morning())).toThrow()
+  fault='none'
+  expect(await visit.milestone()).toBe(true)
+  expect(records.get(a.accountKey).id).toBe(id)
+  const other=b.open(await b.inspect())
+  expect(other.world).toEqual(g)
+  takeLog(g)
+  visit.save(g)
+  await visit.milestone()
+  other.save({...other.world,river:{...other.world.river,paused:true}})
+  await expect(other.milestone()).rejects.toThrow()
+  expect((await b.inspect()).conflict).toBe(true)
+  expect(records.get(a.accountKey).world).toEqual(g)
+})
+
+it('retires a river visit when another device advances after a lost milestone reply',async()=>{
+  const a=device(),b=device(sessionStorage)
+  const one=a.open(await a.inspect())
+  fault='lost'
+  expect(await one.milestone()).toBe(false)
+  fault='none'
+  const two=b.open(await b.inspect())
+  two.save({...two.world,wood:1,taken:1})
+  expect(await two.milestone()).toBe(true)
+  await expect(one.milestone()).rejects.toThrow('stale')
+  await expect(one.milestone()).rejects.toThrow('stale')
+  expect(()=>one.save(morning())).toThrow('stale')
+  expect((await a.inspect()).local.world.wood).toBe(1)
+})

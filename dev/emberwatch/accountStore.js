@@ -138,15 +138,31 @@ export function accountStore({repository,allowed,storage,fault=()=>null}) {
   function open(view) {
     check(!view.conflict && !view.offline && !(view.local?.confirmed && view.local.pending))
     const visit = id()
-    let row = view.local
+    let row = view.local, retired=false
     const world = row?.world ?? morning()
     function save(candidate) {
-      if (!exact(row,read())) throw Error('stale')
+      if (retired || !exact(row,read())) throw Error('stale')
       if (row && exact(row.world,candidate)) return
+      check(!row?.pending || !row.confirmed)
       row = replace(row,pending(candidate,visit,row?.pending ? row.base : row?.id ?? null))
     }
     save(world)
-    return {world,save,visit,confirm(){
+    // The outing freezes input and the valley clock across this exchange.
+    // A lost reply leaves the exact confirmed operation available for Retry.
+    async function milestone() {
+      if(retired)throw Error('stale')
+      const sent = row
+      if (!sent.pending) return true
+      if(!sent.confirmed)row=replace(sent,{...sent,confirmed:true})
+      const result = await inspect('sync',{local:row})
+      if (result.conflict || result.local?.id!==sent.id) {
+        retired=true
+        throw Error('stale')
+      }
+      row = result.local
+      return !row.pending
+    }
+    return {world,save,visit,milestone,confirm(){
       if (row.pending) row = replace(row,{...row,confirmed:true})
     }}
   }

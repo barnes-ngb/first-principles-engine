@@ -20,7 +20,7 @@ function Icon({name}) {
   return <svg aria-hidden="true" viewBox="0 0 24 24">{paths[name]}</svg>
 }
 
-export function FireflyEntry({view,claim,allowed,scope}) {
+export function FireflyEntry({view,claim,allowed,scope,invite}) {
   const [game,setGame] = useState(null)
   const exit = useRef(null)
   const dialog = useRef(null)
@@ -32,7 +32,7 @@ export function FireflyEntry({view,claim,allowed,scope}) {
     if (!release) return
     const modal = dialog.current
     const token = crypto.randomUUID()
-    let pending
+    let pending, onward=false
     const back = ()=>{if (history.state?.firefly!==token) finish(true)}
     function finish(mounted) {
       if (!exit.current) return
@@ -44,6 +44,7 @@ export function FireflyEntry({view,claim,allowed,scope}) {
       if (mounted) {
         setGame(null)
         entry.current?.focus()
+        if(onward && allowed())invite()
       }
     }
     function close(mounted=true) {
@@ -70,7 +71,8 @@ export function FireflyEntry({view,claim,allowed,scope}) {
       const slot = fireflySlot(scope,active)
       let initial=null, unread=false
       try {initial=slot.load()} catch {unread=true}
-      setGame({garden:confirmedGarden(view),slot,initial,unread,active})
+      setGame({garden:confirmedGarden(view),slot,initial,unread,active,
+        onward:invite && (()=>{if(active()){onward=true;close()}})})
     } catch {
       close()
     }
@@ -92,7 +94,42 @@ function Places({places}) {
   return places.map((place,i)=><span key={i}><Icon name={place}/>{names[place]}</span>)
 }
 
-export function Trails({garden,leave,slot,initial,unread,active}) {
+function Traveler({onward,back,at,setAt,unsaved}) {
+  const [path,setPath]=useState(['bridge','tower','home'])
+  const [warning,warn]=useState(false)
+  const [blocked,setBlocked]=useState(false)
+  const safe=['tower','bridge','home']
+  const done=at===safe.length
+  function move(i){
+    const copy=[...path]
+    const [item]=copy.splice(i,1)
+    copy.splice(i-1,0,item)
+    setPath(copy)
+    setAt(0)
+    setBlocked(false)
+  }
+  return <>
+    <b>Guide a traveler · Practice copy</b>
+    <div className="fly-track"><Places places={safe}/></div>
+    <div className="fly-row">
+      {path.map((place,i)=><button key={place} aria-pressed={i===at} disabled={!i} onClick={()=>move(i)}>
+        {i>0?'← ':''}<Icon name={place}/>{names[place]}</button>)}
+    </div>
+    <div role="status">{done?'At the cottage! Pip has a letter for you.':
+      blocked?'Stopped by the river! Move '+names[safe[at]]+' left.':
+        'Flash to walk · '+(at?names[path[at-1]]:'River')+' → '+names[safe[at]]}</div>
+    {!done && <button className="fly-gold" onClick={()=>{
+      if(path[at]!==safe[at])setBlocked(true)
+      else setAt(at+1)
+    }}><Icon name="flash"/>Flash {names[path[at]]}</button>}
+    {warning?<><div role="alert">Leave this unsaved copy? Your saved game stays safe.</div>
+      <button onClick={onward}>Leave copy and enter village</button></>:
+      <button onClick={()=>unsaved?warn(true):onward()}><Icon name="home"/>Enter village · Follow Pip</button>}
+    <button onClick={back}>Back to my round</button>
+  </>
+}
+
+export function Trails({garden,leave,slot,initial,unread,active,onward}) {
   const [saved,setSaved] = useState(initial)
   const [fault,setFault] = useState(unread?'read':null)
   const [kept,setKept] = useState(false)
@@ -104,6 +141,9 @@ export function Trails({garden,leave,slot,initial,unread,active}) {
   const [run,setRun] = useState(null)
   const [step,setStep] = useState(0)
   const [answer,setAnswer] = useState([])
+  const [at,setAt]=useState(0)
+  const unsaved=!kept && (program.join()!==(saved?.program??example).join() ||
+    (saved && JSON.stringify(layout)!==JSON.stringify(saved.garden)))
   const canvas = useRef(null)
   const paint = useRef(null)
   const mine = run?.mine && ['watch','answer','paused','result'].includes(phase)
@@ -220,6 +260,7 @@ export function Trails({garden,leave,slot,initial,unread,active}) {
     }
   }
   function status() {
+    if (phase==='traveler') return 'Help a traveler follow the flashes!'
     if (phase==='shelf') return 'Play your saved game or change a copy.'
     if (phase==='confirm') return 'Replace your saved game with this trail?'
     if (phase==='saving') return 'Saving…'
@@ -242,6 +283,14 @@ export function Trails({garden,leave,slot,initial,unread,active}) {
       <section>
         <div className="fly-scene">
           <canvas ref={canvas} width="360" height="144" aria-label="Firefly at the cottage, bridge and watchtower"/>
+          {phase==='traveler' && <svg aria-label="Traveler" viewBox="0 0 24 28"
+            style={{position:'absolute',top:'38%',left:[65,83,50,17][at]+'%',transform:'translateX(-50%)',
+              transition:'left .55s',width:'10%',height:'32%',filter:'drop-shadow(0 0 5px #ffde78)'}}>
+            <path fill="#452552" d="M4 28V14H1V6H5V1H19V6H23V14H20V28H15V25H9V28Z"/>
+            <path fill="#ab77eb" d="M6 22V12H4V8H7V3H17V8H20V12H18V22Z"/>
+            <path fill="#ffd8a5" d="M6 8H18V14H6Z"/><path d="M8 9H10V12H8ZM14 9H16V12H14Z"/>
+            <path fill="#f6a645" d="M2 15H19V18H10V23H2Z"/>
+          </svg>}
           <div className="fly-stops">
             {Object.keys(stops).map(place=><button key={place} id={'fly-'+place} disabled={!answering}
               onClick={()=>tap(place)}><b>{(plots[place]??['home']).map(key=>
@@ -300,6 +349,8 @@ export function Trails({garden,leave,slot,initial,unread,active}) {
           </>}
         </>}
         {phase==='paused' && <button className="fly-gold" id="fly-resume" onClick={()=>begin(run.mode,run.slow,run.mine)}>Watch again</button>}
+        {phase==='traveler' && <Traveler at={at} setAt={setAt} unsaved={unsaved} onward={onward} back={()=>setPhase('result')}/>}
+        {result && onward && <button onClick={()=>{setAt(0);setPhase('traveler')}}>Guide a traveler</button>}
         {(answering||result)&&<>
           {result&&<div id="fly-expected" className="fly-track"><b>Flashed</b><Places places={run.trace.flashes}/></div>}
           <div id="fly-answer" className="fly-track"><b>Your taps</b><Places places={answer}/></div>

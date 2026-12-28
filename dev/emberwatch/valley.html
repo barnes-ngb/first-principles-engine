@@ -124,6 +124,27 @@ dialog .brand{justify-content:center;margin:6px auto 20px}small{display:block;ma
  #sky{display:block;width:clamp(64px,15vw,120px)}
  #mission{padding:6px 2px}
 }
+.outing{width:min(920px,97vw);padding:12px;max-height:98dvh}
+.outing .land{width:100%;height:auto;max-height:34dvh;display:block;margin:auto;border-radius:16px}
+.outing h2{font-size:23px;margin:5px}
+.outing p{margin:6px;line-height:1.25}
+.outing .bar{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;margin:6px auto}
+.outing button{margin:0;width:auto;min-height:48px;padding:8px 14px}
+.outing .bar b{color:#ffdc86}
+.outing .result,.outing .pip-state{color:#ffdf8e;margin:6px auto}
+.outing .pip-state{color:#a0e7d1}
+.outing .step{padding:7px 12px;background:#27424e;border-radius:9px;animation:lit .55s}
+@keyframes lit{50%{background:#ffe5a8;color:#3e2630;transform:scale(1.08)}}
+.outing .fetch{animation:fetch 2.6s infinite ease-in-out}
+@keyframes fetch{0%,100%{transform:translateX(-18px)}50%{transform:translateX(13px)}}
+.outing .chart{position:relative;width:min(100%,93.79dvh);margin:auto}
+.outing .chart button{position:absolute;transform:translate(-50%,-50%);min-width:48px;padding:5px;background:#2c2541de;border:2px solid #ffd36c;font-size:22px}
+.outing .switch{min-width:65px;display:grid;gap:2px}
+.outing .switch strong{font-size:23px}
+.outing .wag{animation:wag 1.2s infinite alternate ease-in-out}
+.outing .flow{animation:flow 3s infinite linear}
+@keyframes wag{to{transform:translateY(-4px) rotate(6deg)}}
+@keyframes flow{to{stroke-dashoffset:-34}}
 </style>
 <main>
  <header>
@@ -140,6 +161,7 @@ dialog .brand{justify-content:center;margin:6px auto 20px}small{display:block;ma
    <span id="run" class="cap"></span><div id="lightRow"></div><div id="bellRow"></div>
    <span id="lastRun" hidden></span>
   </div>
+  <button id="pip" hidden style="position:absolute;bottom:2%;left:2%;border-color:#ffd36c">✉ Follow Pip</button>
   <button id="invite" hidden></button>
   <div id="testLabel" hidden></div><div id="toast" role="status" hidden></div>
  </div>
