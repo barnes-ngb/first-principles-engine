@@ -62,7 +62,7 @@
  * that was already there.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import Alert from '@mui/material/Alert'
 import AlertTitle from '@mui/material/AlertTitle'
 import Box from '@mui/material/Box'
@@ -91,7 +91,13 @@ import { savedLine } from './buildStudioSavedLine'
 import { versionBelongsTo, VersionsStatus } from './useBuildStudioVersions'
 import type { BuildStudioVersionsRead } from './useBuildStudioVersions'
 
+// An unavailable optional chunk must not take down the existing chooser.
+const Emberwatch = lazy(() => import('../../../dev/emberwatch/Release').catch(() => ({
+  default: () => null,
+})))
+
 export interface BuildStudioChildEntryProps {
+  allowVillage?: boolean
   /** Only the standalone development fixture supplies a synthetic capability.
    * Keep this card mounted through a visit so sibling drafts survive unchanged. */
   LocalVillage?: React.ComponentType<{ familyId: string; childId: string; claim: () => (() => void) | null }>
@@ -539,27 +545,33 @@ export default function BuildStudioChildEntry(props: BuildStudioChildEntryProps)
           </Paper>
         ))
 
+  const Village = import.meta.env.DEV && props.LocalVillage
+    ? props.LocalVillage
+    : props.allowVillage ? Emberwatch : null
+
   return (
     <Stack spacing={2} sx={{ maxWidth: 560 }}>
       <Typography variant="h5" sx={{ fontWeight: 800 }}>
         {childName}&apos;s Build Studio
       </Typography>
 
-      {import.meta.env.DEV && firstStatus === VersionsStatus.Ready && props.LocalVillage && (
-        <props.LocalVillage
-          familyId={familyId}
-          childId={childId}
-          claim={() => {
-            if (launchedRef.current) return null
-            const held = unresolvedWorkAnywhere(familyId, childId)
-            if (held) {
-              setHeldAtTap(held)
-              return null
-            }
-            launchedRef.current = true
-            return () => { launchedRef.current = false }
-          }}
-        />
+      {firstStatus === VersionsStatus.Ready && Village && (
+        <Suspense fallback={null}>
+          <Village
+            familyId={familyId}
+            childId={childId}
+            claim={() => {
+              if (launchedRef.current) return null
+              const held = unresolvedWorkAnywhere(familyId, childId)
+              if (held) {
+                setHeldAtTap(held)
+                return null
+              }
+              launchedRef.current = true
+              return () => { launchedRef.current = false }
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Each editable game's own card: every control it has, grouped. */}

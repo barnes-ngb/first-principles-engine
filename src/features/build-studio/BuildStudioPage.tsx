@@ -97,7 +97,7 @@ export const BUILD_STUDIO_PRIVACY_LINE =
   'Saved versions are kept in this family’s own records and are not published from here. The editor is Microsoft’s MakeCode Arcade, loaded in a frame, and it receives the game’s own files — nothing else is sent to it: no name, no note and no recording. MakeCode is a third-party service with its own terms and telemetry.'
 
 export default function BuildStudioPage(props: Pick<BuildStudioChildEntryProps, 'LocalVillage'> = {}) {
-  const { familyId } = useAuth()
+  const { familyId, user, loading } = useAuth()
   const { profile } = useProfile()
   const {
     activeChildId,
@@ -269,6 +269,10 @@ export default function BuildStudioPage(props: Pick<BuildStudioChildEntryProps, 
       )}
       <BuildStudioChildEntry
         {...(import.meta.env.DEV ? { LocalVillage: props.LocalVillage } : {})}
+        // ChildBuild already proves the profile mapping. Require the current
+        // signed-in family and its own resolved children list for this extra game.
+        allowVillage={loading === false && user?.uid === familyId &&
+          user.isAnonymous === false && childrenFamilyId === familyId}
         // Keyed by the child AND the family, so the entry — and the editor it
         // mounts — for one identity can never be reused for another; a remount
         // is the only way across. It is also what retires the entry's frozen

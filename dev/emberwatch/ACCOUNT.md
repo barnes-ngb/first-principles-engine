@@ -2,6 +2,12 @@
 
 Local engineering trial with synthetic identities only. Use the separate [browser-only fixture](README.md) for the earlier simulated account. Neither trial imports preview games, enables family access or changes the ordinary app’s game list.
 
+## Regular Build Studio · FEAT-256
+
+The regular child chooser loads `Release.jsx` separately from the other games. The signed-in family must match the app session and the resolved child’s family. The existing opt-in at `families/{uid}/settings/buildStudio_{childId}` must name this child and have `enabled: true`. A separately approved `families/{uid}/settings/emberwatchRelease` document must contain exactly `schema: 1`, the matching `familyId`, the matching `childId` and `enabled: true`. The page creates neither setting. Fresh server snapshots open the card and every account transaction checks both settings again. Cached, pending, disabled or failed permission reads close access. The shared family database rules are unchanged. This is an app restriction within a family login.
+
+The card and account store use the same village and operation history as the tablet trial. The trial grant stays separate. Browser-only work remains on its original origin. In the trial choose **Save & leave**, wait for **Saved to your account**, then refresh regular Build Studio before starting a village. Opening the chooser alone never creates a village. Pause and use **Save & leave** in regular play before switching devices. If access closes, keep the browser data and return with the approved profile to recover the last local checkpoint. Emberwatch does not queue school credit.
+
 ## Run on loopback
 
 With the app dependencies, Firebase CLI and emulator prerequisites available, put a temporary local configuration beside a byte-for-byte copy of the repository’s `firestore.rules` in a disposable directory. Save this as `firebase.local.json` there.

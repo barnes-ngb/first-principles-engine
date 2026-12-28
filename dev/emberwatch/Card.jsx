@@ -140,6 +140,9 @@ function Village({session,claim}) {
         <span>The other copy will stay archived on this device. {store.account && 'Keeping this device’s village saves it to the account.'}</span>
       </> : <>
         {view.local && <span>{summary(view.local)}</span>}
+        {session.release && !view.local && <span>
+          Played the tablet trial? Tap <b>Save &amp; leave</b> there first. Wait for the account save, then refresh here.
+        </span>}
         {store.account && view.local && !view.local.pending && !view.offline &&
           <span role="status">Saved to your account</span>}
         {(view.local?.pending || view.offline) && <span>Saved on this tablet · Sync pending <Button onClick={()=>run('sync')}>{store.account && !view.local?.confirmed ? 'Sync to account' : 'Retry'}</Button></span>}
