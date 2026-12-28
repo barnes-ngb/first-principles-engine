@@ -2,10 +2,11 @@ import { morning } from './rules.js'
 import { assign, crossings, defaults, distance, finished, finishStock, gather, guide, lights, navigate,
   lampHint, lamps, riddles, switches, pipReady, project, rescued, rings, river, runPip, shouldRing, signal, takeLog, tried, watch } from './outing.js'
 import { scene } from './riverScene.js'
+import { busyDock } from './busyDock.js'
 
-export function openRiver({menu,read,write,leave,close,visit,speak,blocked}) {
+export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyNight}) {
   let site='wood', notice='', teacher=null, timer, busy=false, stopped=false
-  let saved='On this tablet'
+  let saved='On this tablet', night=null
   function pausePip(){
     clearTimeout(timer)
     timer=undefined
@@ -23,7 +24,7 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked}) {
     close()
   }
   function screen(title) {
-    if(busy||teacher)pausePip()
+    if(busy||teacher||night)pausePip()
     menu.classList.add('outing')
     menu.innerHTML='<div class="bar"></div><h2 id="heading"></h2>'
     menu.querySelector('h2').textContent=title
@@ -72,7 +73,7 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked}) {
     button(row,'Retry',sync,true)
     button(row,'Back to Studio',()=>{stop();leave()})
   }
-  function change(action,milestone=false) {
+  function change(action,milestone=false,onSaved) {
     const next=structuredClone(read())
     next.river??=river()
     const message=action(next,next.river)
@@ -80,10 +81,11 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked}) {
       if(blocked()){stop();return}
       busy=true
       const row=screen('Change not saved')
-      button(row,'Retry',()=>{busy=false;change(action,milestone)},true)
+      button(row,'Retry',()=>{busy=false;change(action,milestone,onSaved)},true)
       button(row,'Cancel',()=>{busy=false;draw()})
       return
     }
+    onSaved?.()
     notice=message
     saved='On this tablet'
     if(typeof milestone==='function'?milestone(next,next.river):milestone)sync()
@@ -304,6 +306,7 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked}) {
   }
   function draw(){
     if(stopped||blocked())return
+    if(night){night();return}
     if(teacher){lesson();return}
     const g=read(), q=g.river??river()
     const working=g.river&&pipReady(g)
@@ -311,6 +314,10 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked}) {
     const next=rescued(q)?'map':'guide'
     const head=screen(q.dock?'The lighted dock':q.route?'Second landing':rescued(q)?'The courier’s map':'The Lost Courier')
     button(head,'← Village',home)
+    if(busyNight&&q.dock)button(head,'⛵ Pip’s Busy Night',()=>{
+      night=busyDock({screen,menu,button,bar,add,read,change,home,draw,speak,status:()=>saved,back:toRiver})
+      draw()
+    },true)
     const available=5-g.taken.toString(2).replaceAll('0','').length
     const clues={
       wood:q.bridge?'Crossing repaired. Guide the courier or build a watch post.':
@@ -372,11 +379,16 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked}) {
     else if(timer===undefined){
       timer=setTimeout(()=>{
         timer=undefined
-        if(!document.hidden&&!blocked()&&!stopped&&!teacher&&!busy&&pipReady(read()))
+        if(!document.hidden&&!blocked()&&!stopped&&!teacher&&!night&&!busy&&pipReady(read()))
           change(runPip,(g,q)=>q.done||q.paused||!pipReady(g))
       },2600)
     }
   }
   draw()
-  return {stop,back(){if(busy)return;if(teacher){teacher=null;draw()}else home()}}
+  function toRiver(){
+    teacher=night=null
+    notice=''
+    draw()
+  }
+  return {stop,back(){if(busy)return;if(teacher||night)toRiver();else home()}}
 }

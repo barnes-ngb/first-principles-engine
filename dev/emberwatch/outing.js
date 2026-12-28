@@ -21,6 +21,18 @@ export function validRiver(g) {
   if (!record(q)) return false
   const model=river()
   if(q.replay)model.replay=true
+  // Only an explicit Apply adds the routine. An older world stays byte-compatible.
+  if(Object.hasOwn(q,'routine')){
+    const valid=rule=>shape(rule,{below:2,shadow:'',night:1}) && [1,2,3,4].includes(rule.night) &&
+      [1,2,3].includes(rule.below) &&
+      ['','watch','fetch'].includes(rule.shadow)
+    if(!q.dock || !valid(q.routine))return false
+    model.routine=q.routine
+    if(Object.hasOwn(q,'previous')){
+      if(!valid(q.previous))return false
+      model.previous=q.previous
+    }
+  }
   if(Object.hasOwn(q,'lamps')){
     if(!number(q.lamps,15) || !q.route || q.mile!==distance(q) || (q.dock&&!q.replay))return false
     model.lamps=0

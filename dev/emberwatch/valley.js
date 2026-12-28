@@ -9,7 +9,7 @@ import { morning, DAY, NIGHT, marks, encounter, RETREAT, trace, applyPlan, undoP
 
 // The standalone preview and the loopback account fixture supply the editor.
 // Ordinary builds retain garden saves without importing the editor module.
-export function mountValley(host, visit, leave, gardenTools, outing, fromTrail) {
+export function mountValley(host, visit, leave, gardenTools, outing, fromTrail, busyNight) {
 const gardensEnabled=Boolean(gardenTools)
 const root = host.shadowRoot ?? host.attachShadow({ mode:'open' })
 root.innerHTML = template
@@ -225,9 +225,11 @@ let conflict=false, expedition=null
 function invitation(){
  if(!outing||trial||g.phase==='night'||menu.open||expedition||conflict)return
  clearMove()
- panel('The Lost Courier','Follow Pip’s letters to the river. Pip works only at the river. Your village clock waits here. Save big discoveries to your account as you go?',[
+ const dock=busyNight && g.river?.dock
+ panel(dock?'The lighted dock':'The Lost Courier',dock?
+  'A boat needs your light! Play Pip’s Busy Night or explore the river. Save big discoveries to your account as you go?':'Follow Pip’s letters to the river. Pip works only at the river. Your village clock waits here. Save big discoveries to your account as you go?',[
   ['Follow Pip & save',()=>{
-   expedition=openRiver({menu,visit,speak,leave,close:()=>{expedition=null;closePanel();swap(world)},
+   expedition=openRiver({menu,visit,speak,leave,busyNight,close:()=>{expedition=null;closePanel();swap(world)},
     read:()=>world,write:next=>{if(!checkpoint(next))return false;g=world=next;return true},
     blocked:()=>stopped||conflict})
   },'gold'],['Later',closePanel]
@@ -458,7 +460,7 @@ function refresh(){
  $('pip').hidden=!outing||trial||isNight
  if(outing&&!trial){
   const q=g.river
-  $('pip').textContent='✉ Follow Pip'+(q?.active?' · '+q.active+' '+(q.done?'done':q.paused?'paused':'at river'):'')
+  $('pip').textContent=busyNight&&q?.dock?'⛵ Follow Pip · Busy Night':'✉ Follow Pip'+(q?.active?' · '+q.active+' '+(q.done?'done':q.paused?'paused':'at river'):'')
  }
  $('goal').textContent=text[0];$('sub').textContent=text[1];
  $('stamp').textContent=isDawn?'Dawn':isNight?'Night '+g.day:(t>DAY-14?'Dusk':'Day')+' '+g.day;
