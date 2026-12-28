@@ -10,6 +10,14 @@ function summary({world:g}, detailed=false) {
   if (g.seen) details.push('Bell at the '+bell(g.bell))
   if (g.shine) details.push('Light at the '+bell(g.shine))
   if (g.courier) details.push(g.courier==='clue'?'Letter on bridge':'Mailbox by cottage')
+  if (g.garden) {
+    const layout = rule => (rule.stamp==='moon'?'Moon':'Sun')+' at '+rule.then+
+      (rule.stamp==='moon'?', Sun':', Moon')+' at '+rule.else
+    details.push(layout(g.garden))
+    if (detailed && Object.hasOwn(g,'undoGarden')) {
+      details.push('Undo garden to '+(g.undoGarden ? layout(g.undoGarden) : 'unopened mailbox'))
+    }
+  }
   if (detailed) {
     details.push(Math.floor(g.clock)+'s', 'Gate costs '+g.price+' logs',
       'Spent '+g.invested, 'Rule revision '+g.ruleRevision)
@@ -82,7 +90,7 @@ function Village({session,claim}) {
                 history.back()
               } else resolve()
             }
-            activeGame=mountValley(modal.firstChild,visit,done)
+            activeGame=mountValley(modal.firstChild,visit,done,session.gardenTools)
             session.game=activeGame
             window.addEventListener('popstate',pop)
             retire.current=()=>{
@@ -129,6 +137,7 @@ function Village({session,claim}) {
   return <Paper component="section" aria-label="Emberwatch" variant="outlined" sx={{p:2,borderRadius:2}}>
     <Stack spacing={1.5}>
       <Typography variant="h6" component="h2" fontWeight={800}>🔥 Emberwatch</Typography>
+      {view && !view.error && session.Trails && <session.Trails view={view} claim={claim} allowed={allowed}/>}
       {!view ? <span>Checking village…</span> : view.error ? <>
         <span role="alert">{view.error}</span><Button ref={primary} onClick={()=>run()}>Retry</Button>
       </> : view.conflict ? <>

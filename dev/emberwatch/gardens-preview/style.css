@@ -1,0 +1,13 @@
+body{margin:0;background:#081c26;color:#fff3d1;font:600 18px/1.4 "Trebuchet MS",system-ui,sans-serif}
+[hidden]{display:none!important}
+#intro{min-height:100dvh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 38%,#214e50,#0a202b 74%)}
+section{text-align:center;max-width:560px;padding:20px}
+.label{color:#97e8c2;font-size:14px;text-transform:uppercase;letter-spacing:2px}
+h1{font:900 clamp(32px,7vw,54px)/1.1 Georgia,serif;letter-spacing:-1px;margin:10px auto 0;text-shadow:0 4px #111e25}
+svg{display:block;width:100%;height:min(28vh,196px);margin:6px auto}
+p{margin:6px auto 20px;font-size:clamp(17px,3vw,22px)}
+button{font-family:inherit;font-size:22px;font-weight:800;min-width:230px;min-height:58px;cursor:pointer;color:#422611;background:linear-gradient(#ffdf85,#ffbd50);border:2px solid #ffe08f;box-shadow:0 5px #b8692b;border-radius:14px;touch-action:manipulation}
+button:focus-visible{outline:3px solid white;outline-offset:6px}
+#message{margin:18px auto 12px;color:#a9efd1;font-size:16px}
+small{display:block;color:#c0d1d6;font-weight:500;font-size:15px}
+@media(max-height:540px){section{padding:9px}svg{height:21vh}h1{font-size:32px}p{margin:3px auto 8px}}

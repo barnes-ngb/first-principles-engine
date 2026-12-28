@@ -9,6 +9,8 @@ import { Identity } from './identity'
 import { StudioSession, Card } from './Card'
 import { connect, accessDoc, buildStudioOptInDoc } from './emulator'
 import { accountRepository, accountStore } from './accountStore'
+import * as gardenTools from './gardenEditor'
+import { FireflyEntry } from './FireflyTrails'
 
 const root = createRoot(document.getElementById('root'))
 const profiles = ['A','B','other','disabled','off','parent','loading','unmapped']
@@ -40,7 +42,7 @@ function render(session,message) {
 async function select(name) {
   current?.stop?.()
   if (!profiles.includes(name)) name='unmapped'
-  const session = current = {name}
+  const session = current = {name,gardenTools,Trails:FireflyEntry}
   render(session,'Checking profile…')
   try {
     sessionStorage.setItem(profileKey,name)

@@ -1,9 +1,13 @@
 // One canvas, clock and rule engine for practice and ordinary play.
 // Art, touch routes and encounter timing from prototypes/first-night.
 import template from './valley.html?raw'
+import { plantings } from './gardens.js'
 import { morning, DAY, NIGHT, marks, encounter, RETREAT, trace, applyPlan, undoPlan, beginNight, finishNight } from './rules.js'
 
-export function mountValley(host, visit, leave) {
+// The standalone preview and the loopback account fixture supply the editor.
+// Ordinary builds retain garden saves without importing the editor module.
+export function mountValley(host, visit, leave, gardenTools) {
+const gardensEnabled=Boolean(gardenTools)
 const root = host.shadowRoot ?? host.attachShadow({ mode:'open' })
 root.innerHTML = template
 const $ = id => root.getElementById(id)
@@ -186,6 +190,7 @@ const names={pine:'pine',post:'gatepost'}
 const label={pine:'Pine',post:'Gatepost'}
 const planText=({shine,bell})=>'Light '+(label[shine]||'off')+' · Ring '+label[bell]
 const atBridge=()=>!trial&&g.phase!=='night'&&g.courier==='clue'
+const atMailbox=()=>gardensEnabled&&!trial&&g.phase!=='night'&&g.courier==='mailbox'
 const bridge=point(320,bridgeY)
 const bellTest=()=>trial==='bell';
 const turning=()=>g.phase==='night'&&g.clock>=marks[g.activeBell];
@@ -223,7 +228,7 @@ function checkpoint(candidate=world){
  }catch(error){
   if(error.message==='stale'){
    conflict=true
-   panel('A newer village is saved','This visit has stopped to protect the other copy.',[['Back to Studio',leave]])
+   panel('A newer village is saved','This visit has stopped to protect the other copy.',[[visit.returnLabel??'Back to Studio',leave]])
   }else status('Could not save. Pause to retry.')
   return false
  }
@@ -333,9 +338,10 @@ function tap(x,y){
   walk(bridge,()=>{
    if(!atBridge())return
    g.courier='mailbox';burst(112,94,'#ffe995');saveAction()
-   say('A mailbox by your cottage!',3)
+   say(gardensEnabled?'Tap your mailbox for seeds!':'A mailbox by your cottage!',3)
   });return
  }
+ if(atMailbox()&&closeTo(pos,point(112,88))<20){gardenMenu();return}
  if(!trial&&g.courier==='mailbox'&&closeTo(pos,point(112,88))<14){
   say('The courier’s mailbox!');return
  }
@@ -396,8 +402,13 @@ function tick(dt){
 }
 function task(){
  if(atBridge())return ['A letter on the bridge!', 'Tap the matching sign to bring home a mailbox.']
+ if(atMailbox()&&!g.garden&&!g.damage)return ['Seeds in the mail!', 'Tap the mailbox to plant flowers, or keep exploring.']
+ if(atMailbox()&&g.phase==='dawn'&&trace(g).revealed&&!g.damage)return ['That familiar bag!', 'Your mailbox is already home.']
  if(g.activeBell){
   const {rang,revealed}=trace(g)
+  if(gardensEnabled&&!trial&&g.courier==='mailbox'&&revealed&&g.phase==='night'){
+   return ['That familiar bag!', 'You already brought the mailbox home.']
+  }
   const where=names[g.activeBell]
   if(g.outcome==='chased'){
    return ['You chased it away!',revealed?'You saw the letter before the chase. The bell stayed quiet.':'It never reached the '+where+'. Let it walk next time.']
@@ -500,7 +511,8 @@ function refreshPlan(){
  $('events').hidden=!showRun
  $('invite').hidden=trial||!g.seen||g.phase==='night'
  if(!$('invite').hidden){
-  $('invite').innerHTML='<span>'+icon(g.shine?'lantern':'shutter')+icon(g.courier?'mail':'bag')+'</span>'+
+  $('invite').classList.toggle('seeds',atMailbox())
+  $('invite').innerHTML=atMailbox()?gardenTools.gardenInvitation(g.garden):'<span>'+icon(g.shine?'lantern':'shutter')+icon(g.courier?'mail':'bag')+'</span>'+
    '<span><b>Tonight</b> '+planText(g)+'</span>'
  }
  if(!showRun)return
@@ -519,7 +531,12 @@ function refreshPlan(){
  $('lastRun').hidden=!bellTest()||!previous
  if(!$('lastRun').hidden)$('lastRun').textContent='Before · '+planText(previous)
 }
-$('invite').onclick=bellMenu
+$('invite').onclick=()=>atMailbox()?gardenMenu():bellMenu()
+function gardenMenu(){
+ if(route.length&&job){say('Let your hero finish first.');return}
+ if(!atMailbox()||conflict||stopped)return
+ gardenTools.gardenEditor({world,menu,panel,closePanel,commit,speak,valley,icon})
+}
 function bellMenu(){
  if(!trial){
   if(route.length&&job){say('Let your hero finish first.');return}
@@ -815,8 +832,17 @@ function drawPost(){
   box(x-3,y,7,17,'#572937');box(x-1,y,3,16,'#dc8b53')
   box(x-11,y-7,23,15,'#492331');box(x-9,y-9,19,17,'#492331')
   box(x-9,y-6,19,12,'#b32d3c');box(x-7,y-8,16,4,'#ff7145')
-  box(x+8,y-16,2,15,'#65304a');box(x+10,y-16,7,5,'#f84232')
-  box(x+10,y-16,7,1,'#ff9b55');letter(x-1,y)
+  if(!gardensEnabled||!g.garden){
+   box(x+8,y-16,2,15,'#65304a');box(x+10,y-16,7,5,'#f84232')
+   box(x+10,y-16,7,1,'#ff9b55');letter(x-1,y)
+   if(atMailbox()){
+    arrow(x,y-29)
+    oval(x-5,y,4,4,'#44348a');oval(x-6,y,2,3,'#fffacd');oval(x-5,y-1,2,2,'#44348a')
+    oval(x+4,y,4,4,'#934622');oval(x+4,y,3,3,'#ffcf43')
+   }
+  }else{
+   box(x-6,y-2,13,3,'#532034');box(x+8,y,8,4,'#fc6750')
+  }
  }
 }
 function draw(){
@@ -849,6 +875,7 @@ function draw(){
    if(g.phase==='day'&&!g.gate&&!g.damage&&g.wood<g.price&&(i<2||((g.taken&3)===3&&i===2)))arrow(x,y-27)
   }
  }
+ if(gardensEnabled&&g.garden)gardenTools.drawBeds(ctx,plantings(g.garden),nightfall>.55,elapsed)
  if(g.seen){drawBell();drawPost()}
  if(g.phase==='night'){
   const m=raider();shadow(m.x,m.y,12);glow(m.x,m.y-8,24,'#dc54ff8c');

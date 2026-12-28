@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import Release from './Release'
 
@@ -88,6 +88,62 @@ it('requires both fresh settings, verifies them again in the transaction and cre
   expect(await screen.findByText('Start my village')).toBeInTheDocument()
   act(()=>fixture.listeners.get(enrolled).error())
   expect(screen.queryByLabelText('Emberwatch')).toBeNull()
+})
+
+it('runs Firefly Trails without starting a village and releases the Studio claim on revocation',async()=>{
+  const releaseGame=vi.fn()
+  const claim=vi.fn(()=>releaseGame)
+  let state=null
+  const historyPush=vi.spyOn(history,'pushState').mockImplementation(next=>{state=next})
+  vi.spyOn(history,'state','get').mockImplementation(()=>state)
+  const back=vi.spyOn(history,'back').mockImplementation(()=>{})
+  const modal=HTMLDialogElement.prototype
+  const original=[modal.showModal,modal.close]
+  modal.showModal=function(){this.open=true}
+  modal.close=function(){this.open=false}
+  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({
+    createLinearGradient:()=>({addColorStop(){}}),createRadialGradient:()=>({addColorStop(){}}),
+    fillRect(){},drawImage(){},beginPath(){},arc(){},stroke(){},
+  })
+  try{
+    render(<Release familyId={familyId} childId={childId} claim={claim}/>)
+    send(enrolled,opt)
+    expect(screen.queryByText('Firefly Trails')).toBeNull()
+    send(release,grant)
+    const button=await screen.findByRole('button',{name:'Firefly Trails'})
+    claim.mockReturnValueOnce(null)
+    fireEvent.click(button)
+    expect(historyPush).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    expect(screen.getByText('Practice garden · This visit only')).toBeInTheDocument()
+    expect(screen.getByText('Play my game')).toBeDisabled()
+    fireEvent.click(screen.getByText('Clear'))
+    expect(screen.getByText('Try')).toBeDisabled()
+    fireEvent.click(screen.getByText('Leave'))
+    fireEvent.click(screen.getByText('Leave'))
+    fireEvent.click(button)
+    expect(back).toHaveBeenCalledTimes(1)
+    expect(claim).toHaveBeenCalledTimes(2)
+    expect(releaseGame).not.toHaveBeenCalled()
+    state=null
+    fireEvent.popState(window)
+    expect(releaseGame).toHaveBeenCalledTimes(1)
+    fireEvent.click(button)
+    expect(screen.getByText('Try')).toBeEnabled()
+    fireEvent.click(screen.getByText('Try'))
+    fireEvent.click(screen.getByText('Leave'))
+    send(release,{...grant,enabled:false})
+    state=null
+    fireEvent.popState(window)
+    expect(back).toHaveBeenCalledTimes(2)
+    expect(screen.queryByLabelText('Firefly Trails')).toBeNull()
+    expect(releaseGame).toHaveBeenCalledTimes(2)
+    expect(localStorage.length).toBe(0)
+    expect(fixture.reads).toEqual([enrolled,release,head])
+    expect(fixture.writes).toEqual([])
+  } finally {
+    ;[modal.showModal,modal.close]=original
+  }
 })
 
 it.each([
