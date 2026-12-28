@@ -2,7 +2,7 @@
 
 Local engineering trial with synthetic identities only. Use the separate [browser-only fixture](README.md) for the earlier simulated account. Neither trial imports preview games, enables family access or changes the ordinary app’s game list.
 
-## Courier’s Gardens · FEAT-257 · local only
+## Courier’s Gardens · FEAT-257 and FEAT-258 · separate demos
 
 Use the account emulator below with a disposable group. Open a village with a mailbox, or find the tower after night one and try the [lantern](README.md). After a real night reveals the bag, collect the bridge letter. In daylight, tap the mailbox or its stamp invitation. Bell remains available separately.
 
@@ -10,7 +10,17 @@ Pick the stamp to compare and a bed for each branch. **Try both** delivers Moon 
 
 The existing schema 2 snapshot gains optional `garden` and `undoGarden` only through a garden change. Each rule contains `stamp`, `then` and `else`. A null undo target means unopened. After Undo the target is absent. Plots, deliveries, examples and drafts are never stored. The demo uses existing checkpoint, retry, account conflict and history paths.
 
-Older readers reject these keys. Regular and private builds keep rejecting them and cannot enable this editor. Never copy these synthetic saves into family storage. Before any rollout, account for pending offline and trial copies, upgrade every reader or isolate incompatible histories, and test reopen and rollback. Never rewrite a confirmed operation to remove fields.
+The updated reader validates and preserves both keys even with editing disabled. Normal village actions keep the applied and Undo rules intact. The chooser includes the planting in each summary and the Undo target in conflict details. Only the dedicated account emulator and the standalone tablet demo supply the editor module. The regular app and private trial never supply it.
+
+Older deployed readers still reject these keys. Never copy these synthetic saves into family storage. Before any account rollout, account for pending offline and trial copies, upgrade every reader or isolate incompatible histories, and test reopen and rollback. Never rewrite a confirmed operation to remove fields.
+
+### Standalone tablet preview
+
+Build with `node node_modules/vite/bin/vite.js build --config vite.emberwatch-gardens.mjs`. Serve only `dist-emberwatch-gardens/` on its own HTTPS origin or loopback. This disposable static game uses no accounts, service worker, external services, pairing, analytics or school credit. It requires local storage and Web Locks. The synthetic village starts at a daylight mailbox with a working gate, lantern and bell. Tap **Start**, then **Mailbox**. Pause and choose **Save & leave**. Return in the same browser on the same origin and tap **Continue**.
+
+The save key is `emberwatch:couriers-gardens:preview:v1`. Its `:started` marker guards against a missing village. A page that has already seen a village also refuses to start over if both keys disappear. Entire browser data loss followed by reload is indistinguishable from first use. Private browsing, clearing site data, an expired address or a different origin can lose access. The preview has no transfer or backup service.
+
+Opening uses an exclusive tab lock. Close the competing village before retrying. A stale, unknown or damaged copy is never silently replaced. Failed planting writes keep the previous checkpoint and offer Retry or Cancel. If storage is unavailable, restore browser access and retry. Leave without saving discards progress since the last successful checkpoint.
 
 ## Regular Build Studio · FEAT-256
 

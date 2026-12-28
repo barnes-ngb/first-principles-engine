@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="icon" href="data:,">
+  <title>Emberwatch · Courier’s Gardens</title>
+</head>
+<body>
+  <main id="intro">
+    <section>
+      <div class="label">Emberwatch · Tablet preview</div>
+      <h1>Courier’s Gardens</h1>
+      <svg viewBox="0 0 180 68" shape-rendering="crispEdges" aria-hidden="true">
+        <defs>
+          <g id="tree">
+            <path fill="#194449" d="M0 42V32h3v-6h3v-7h4v-6h2V5h2V0h3v5h2v8h2v6h4v7h3v6h3v10z"/>
+            <path fill="#347365" d="M4 32h3v-6h3v-7h3v-6h2V7h1v12h3v6h-5v4H9v3z"/>
+          </g>
+          <g id="stem">
+            <path fill="#a6d960" d="M0 0h2v23H0zM-7 10h5v3h3v3h-5v-2h-3zm11-4h6v3H7v3H2V9h2z"/>
+          </g>
+          <path id="star" fill="#fff2b9" d="M0 0h1v2h2v1H1v2H0V3h-2V2h2z"/>
+        </defs>
+        <use href="#star" x="36" y="6"/><use href="#star" x="16" y="25"/><use href="#star" x="142" y="15"/>
+        <use href="#star" x="160" y="3"/><use href="#star" x="57" y="19"/>
+        <use href="#tree" x="0" y="22"/><use href="#tree" x="16" y="14"/><use href="#tree" x="123" y="23"/><use href="#tree" x="143" y="17"/>
+        <path fill="#24594a" d="M10 51h160v6h-7v5h-15v4H31v-4H17v-5h-7z"/>
+        <path fill="#549848" d="M24 53h122v3H24zm15 7h22v2H39zm69 1h27v2h-27z"/>
+        <use href="#stem" x="50" y="34"/><use href="#stem" x="128" y="31"/>
+        <path fill="#cbe7ff" d="M47 25h7v5h5v7h-5v5h-7v-5h-5v-7h5z"/>
+        <path fill="#9987fe" d="M47 30h7v7h-7z"/>
+        <path fill="#ffc340" d="M125 20h7v4h5v5h3v6h-5v5h-13v-5h-5v-6h3v-5h5z"/>
+        <path fill="#773b32" d="M124 26h9v9h-9z"/>
+        <path fill="#864339" d="M85 33h10v26H85zM66 18h6v-5h29v5h6v23H66z"/>
+        <path fill="#d55335" d="M68 20h5v-5h26v5h6v17H68z"/>
+        <path fill="#ff9060" d="M72 18h27v3H72zm15 23h3v16h-3z"/>
+        <path fill="#ffc661" d="M102 3h14v8h-11v17h-3z"/>
+        <path fill="#fff1bc" d="M72 24h28v11H72z"/>
+        <path stroke="#a96540" fill="none" d="m72 24 14 8 14-8"/>
+      </svg>
+      <p>Tap the mailbox by the cottage.<br>Where should the moon and sun seeds grow?</p>
+      <button id="play" hidden>Start</button>
+      <button id="retry" hidden>Retry</button>
+      <div id="message" role="status"></div>
+      <small>Saved on this device only, in this browser.<br>This practice village stays separate from Build Studio.</small>
+    </section>
+  </main>
+  <div id="village" hidden></div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

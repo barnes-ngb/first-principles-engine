@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Button, Paper, Stack, Typography } from '@mui/material'
-import { gardensEnabled } from './gardens'
 export const StudioSession = createContext(null)
 
 function summary({world:g}, detailed=false) {
@@ -11,7 +10,7 @@ function summary({world:g}, detailed=false) {
   if (g.seen) details.push('Bell at the '+bell(g.bell))
   if (g.shine) details.push('Light at the '+bell(g.shine))
   if (g.courier) details.push(g.courier==='clue'?'Letter on bridge':'Mailbox by cottage')
-  if (gardensEnabled && g.garden) {
+  if (g.garden) {
     const layout = rule => (rule.stamp==='moon'?'Moon':'Sun')+' at '+rule.then+
       (rule.stamp==='moon'?', Sun':', Moon')+' at '+rule.else
     details.push(layout(g.garden))
@@ -91,7 +90,7 @@ function Village({session,claim}) {
                 history.back()
               } else resolve()
             }
-            activeGame=mountValley(modal.firstChild,visit,done)
+            activeGame=mountValley(modal.firstChild,visit,done,session.gardenTools)
             session.game=activeGame
             window.addEventListener('popstate',pop)
             retire.current=()=>{

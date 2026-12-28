@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { accountRepository, accountStore } from './accountStore'
-import { morning } from './rules'
+import { applyPlan, beginNight, finishNight, morning } from './rules'
 
 // Deterministic transaction double to test crash points. Access-control rules
 // and the real SDK are checked separately in the two-browser emulator trial.
@@ -48,6 +48,39 @@ async function play(store,wood=1) {
   visit.confirm()
 }
 describe('account continuity',()=>{
+  it.each([null,{stamp:'sun',then:'bridge',else:'tower'}])('preserves garden and Undo %j in non-editor actions and receipts',async undoGarden=>{
+    const a = device(), b = device(sessionStorage)
+    const original = {...morning(2,3),seen:true,bell:'post',courier:'mailbox',ruleRevision:2,
+      garden:{stamp:'moon',then:'tower',else:'tower'},undoGarden}
+    const seed = a.open(await a.inspect())
+    seed.save(original)
+    seed.confirm()
+    const first = (await a.inspect('leave')).local
+    const receipt = a.accountKey+'/operations/'+first.id
+    const visit = b.open(await b.inspect())
+    expect(visit.world).toStrictEqual(original)
+    expect(await b.inspect()).toStrictEqual({local:first})
+    const next = applyPlan(visit.world,{bell:'pine',shine:'pine'})
+    beginNight(next)
+    finishNight(next,'rang',false)
+    visit.save(next)
+    visit.confirm()
+    fault='lost'
+    const pending = await b.inspect('leave')
+    fault='none'
+    const synced = (await b.inspect('sync',pending)).local
+    expect(synced.world).toMatchObject({garden:original.garden,undoGarden,activeBell:'pine'})
+    expect(synced.base).toBe(first.id)
+    expect(records.get(receipt)).toStrictEqual(first)
+    expect(records.get(a.accountKey+'/operations/'+synced.id)).toStrictEqual(synced)
+    expect(a.open(await a.inspect()).world).toStrictEqual(next)
+    const corrupt = structuredClone(first)
+    corrupt.world.garden.then='unknown'
+    records.set(receipt,corrupt)
+    await expect(a.inspect()).rejects.toThrow()
+    expect(records.get(a.accountKey)).toStrictEqual(synced)
+  })
+
   it('keeps a schema 2 bell receipt untouched, then syncs a new plan through an exact retry',async()=>{
     const a=device()
     const visit=a.open(await a.inspect())

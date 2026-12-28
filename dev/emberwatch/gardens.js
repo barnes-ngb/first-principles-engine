@@ -1,7 +1,3 @@
-// The account fixture itself verifies its loopback origin and demo emulators.
-export const gardensEnabled = import.meta.env?.DEV &&
-  (import.meta.env.VITE_EMBERWATCH_ACCOUNT === true || import.meta.env.MODE === 'test')
-
 export const stamps = ['moon', 'sun']
 export const beds = ['bridge', 'tower']
 export const starter = {stamp:'moon', then:'bridge', else:'tower'}
@@ -28,7 +24,7 @@ const same = (a,b) => a && a.stamp === b.stamp && a.then === b.then && a.else ==
 export function validGarden(world) {
   const undo = Object.hasOwn(world,'undoGarden')
   if (!Object.hasOwn(world,'garden')) return !undo
-  return gardensEnabled && world.schema === 2 && world.courier === 'mailbox' &&
+  return world.schema === 2 && world.courier === 'mailbox' &&
     valid(world.garden) && (!undo || world.undoGarden === null ||
       (valid(world.undoGarden) && !same(world.undoGarden, world.garden)))
 }

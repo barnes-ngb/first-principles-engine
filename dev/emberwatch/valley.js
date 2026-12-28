@@ -1,11 +1,13 @@
 // One canvas, clock and rule engine for practice and ordinary play.
 // Art, touch routes and encounter timing from prototypes/first-night.
 import template from './valley.html?raw'
-import { gardensEnabled, plantings } from './gardens.js'
-import { gardenEditor, gardenInvitation, drawBeds } from './gardenEditor.js'
+import { plantings } from './gardens.js'
 import { morning, DAY, NIGHT, marks, encounter, RETREAT, trace, applyPlan, undoPlan, beginNight, finishNight } from './rules.js'
 
-export function mountValley(host, visit, leave) {
+// The standalone preview and the loopback account fixture supply the editor.
+// Ordinary builds retain garden saves without importing the editor module.
+export function mountValley(host, visit, leave, gardenTools) {
+const gardensEnabled=Boolean(gardenTools)
 const root = host.shadowRoot ?? host.attachShadow({ mode:'open' })
 root.innerHTML = template
 const $ = id => root.getElementById(id)
@@ -226,7 +228,7 @@ function checkpoint(candidate=world){
  }catch(error){
   if(error.message==='stale'){
    conflict=true
-   panel('A newer village is saved','This visit has stopped to protect the other copy.',[['Back to Studio',leave]])
+   panel('A newer village is saved','This visit has stopped to protect the other copy.',[[visit.returnLabel??'Back to Studio',leave]])
   }else status('Could not save. Pause to retry.')
   return false
  }
@@ -510,7 +512,7 @@ function refreshPlan(){
  $('invite').hidden=trial||!g.seen||g.phase==='night'
  if(!$('invite').hidden){
   $('invite').classList.toggle('seeds',atMailbox())
-  $('invite').innerHTML=gardensEnabled&&atMailbox()?gardenInvitation(g.garden):'<span>'+icon(g.shine?'lantern':'shutter')+icon(g.courier?'mail':'bag')+'</span>'+
+  $('invite').innerHTML=atMailbox()?gardenTools.gardenInvitation(g.garden):'<span>'+icon(g.shine?'lantern':'shutter')+icon(g.courier?'mail':'bag')+'</span>'+
    '<span><b>Tonight</b> '+planText(g)+'</span>'
  }
  if(!showRun)return
@@ -533,7 +535,7 @@ $('invite').onclick=()=>atMailbox()?gardenMenu():bellMenu()
 function gardenMenu(){
  if(route.length&&job){say('Let your hero finish first.');return}
  if(!atMailbox()||conflict||stopped)return
- if(gardensEnabled)gardenEditor({world,menu,panel,closePanel,commit,speak,valley,icon})
+ gardenTools.gardenEditor({world,menu,panel,closePanel,commit,speak,valley,icon})
 }
 function bellMenu(){
  if(!trial){
@@ -873,7 +875,7 @@ function draw(){
    if(g.phase==='day'&&!g.gate&&!g.damage&&g.wood<g.price&&(i<2||((g.taken&3)===3&&i===2)))arrow(x,y-27)
   }
  }
- if(gardensEnabled&&g.garden)drawBeds(ctx,plantings(g.garden),nightfall>.55,elapsed)
+ if(gardensEnabled&&g.garden)gardenTools.drawBeds(ctx,plantings(g.garden),nightfall>.55,elapsed)
  if(g.seen){drawBell();drawPost()}
  if(g.phase==='night'){
   const m=raider();shadow(m.x,m.y,12);glow(m.x,m.y-8,24,'#dc54ff8c');
