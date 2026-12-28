@@ -42,7 +42,7 @@ function render(session,message) {
 async function select(name) {
   current?.stop?.()
   if (!profiles.includes(name)) name='unmapped'
-  const session = current = {name,gardenTools,outing:true,Trails:FireflyEntry}
+  const session = current = {name,gardenTools,outing:true,busyNight:true,Trails:FireflyEntry}
   render(session,'Checking profile…')
   try {
     sessionStorage.setItem(profileKey,name)

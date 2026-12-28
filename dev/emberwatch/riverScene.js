@@ -1,6 +1,6 @@
 import { character, colors, hood, imp } from './valleySprites.js'
 // Hand-cut sprites, on the same 480-pixel grid as the original valley.
-const fox = `<g fill="#52273a">
+export const fox = `<g fill="#52273a">
  <path d="M-15 0v-5h-5v-9h7v3h4v-13h3v3h3v3h7v-3h3v-3h3v13h3v5h-3v6h-6v-3h-6v3z"/>
  <path fill="#ee682c" d="M-13-3v-4h-5v-5h4v3h6v-11h2v2h2v3h9v-2h3v7h3v3H8v5H6v-3H-5v3z"/>
  <path fill="#fff2b9" d="M-18-12h5v6h-5zM-7-11h4v2h8v-2h5v4H7v2H-3v-2h-4z"/>

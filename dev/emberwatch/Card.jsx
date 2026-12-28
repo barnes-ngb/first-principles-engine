@@ -13,6 +13,9 @@ function summary({world:g}, detailed=false) {
   if (g.river) {
     const q=g.river
     details.push(q.dock?'Dock lit':q.beacon && q.steps===3?'Courier home':'Lost Courier')
+    const dockRule = rule => 'Night '+rule.night+' · Fetch below '+rule.below+(rule.shadow?', shadow first → '+rule.shadow:'')
+    if (q.routine) details.push('Busy Night · '+dockRule(q.routine))
+    if (detailed && q.previous) details.push('Restore dock · '+dockRule(q.previous))
     if (q.active) details.push('Pip · '+q.active+(q.done?' done':q.paused?' paused':' active'))
     if (detailed) details.push('Trail '+q.steps+' · Watch '+q.visitor+' · '+(q.route||'River')+' '+q.mile,
       q.bridge?'Bridge repaired':'Broken bridge',q.post?'Watch post':'No post',
@@ -101,7 +104,7 @@ function Village({session,claim}) {
                 history.back()
               } else resolve()
             }
-            activeGame=mountValley(modal.firstChild,visit,done,session.gardenTools,session.outing,fromTrail)
+            activeGame=mountValley(modal.firstChild,visit,done,session.gardenTools,session.outing,fromTrail,session.busyNight)
             session.game=activeGame
             window.addEventListener('popstate',pop)
             retire.current=()=>{

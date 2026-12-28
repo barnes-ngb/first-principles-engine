@@ -230,6 +230,34 @@ it('retries an exact paired river milestone after a lost reply and protects newe
   expect(records.get(a.accountKey).world).toEqual(g)
 })
 
+it('reopens the tested dock forecast after lost sync, isolates children and protects a stale client',async()=>{
+  const {river}=await import('./outing')
+  const a=device(), b=device(sessionStorage)
+  const old={...morning(),river:{...river(),beacon:true,steps:3,route:'fog',mile:5,dock:true}}
+  const original=a.open(await a.inspect())
+  original.save(old)
+  expect(await original.milestone()).toBe(true)
+  const stale=b.open(await b.inspect())
+  const newer={...old,river:{...old.river,routine:{night:4,below:3,shadow:'watch'},
+    previous:{night:1,below:1,shadow:''}}}
+  original.save(newer)
+  fault='lost'
+  expect(await original.milestone()).toBe(false)
+  const operation=records.get(a.accountKey)
+  fault='none'
+  expect(await original.milestone()).toBe(true)
+  expect(records.get(a.accountKey)).toStrictEqual(operation)
+  const sibling=accountStore({repository:accountRepository({...options,childId:'b'}),
+    storage:()=>localStorage,allowed:options.allowed})
+  expect((await sibling.inspect()).local).toBeNull()
+  stale.save({...old,wood:1,taken:1})
+  await expect(stale.milestone()).rejects.toThrow('stale')
+  const conflict=await b.inspect()
+  expect(conflict.conflict).toBe(true)
+  const confirmed=await b.resolve(conflict,false)
+  expect(b.open(confirmed).world).toStrictEqual(newer)
+})
+
 it('retires a river visit when another device advances after a lost milestone reply',async()=>{
   const a=device(),b=device(sessionStorage)
   const one=a.open(await a.inspect())

@@ -145,6 +145,53 @@ dialog .brand{justify-content:center;margin:6px auto 20px}small{display:block;ma
 .outing .flow{animation:flow 3s infinite linear}
 @keyframes wag{to{transform:translateY(-4px) rotate(6deg)}}
 @keyframes flow{to{stroke-dashoffset:-34}}
+.outing .night-head h2{margin:4px auto}
+.dock-layout{display:grid;grid-template-columns:1.16fr 1fr;gap:12px;align-items:center;margin:12px auto}
+.dock-scene,.dock-tools{min-width:0;background:#0e202f;border-radius:16px;padding:10px}
+.dock-tools{background:#1c3842}
+.dock-tools button{min-width:48px;padding:7px 10px}
+.dock-caption{display:block;font:bold 19px Georgia,serif;color:#ffe7a1;padding:6px 0}
+.dock-layout .inlet{display:block;width:100%;height:auto;border-radius:10px;margin:8px 0}
+.dock-layout .forecast{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.forecast>div,.branches span{background:#243f50;border:2px solid transparent;padding:6px;border-radius:10px}
+.forecast>div{display:grid;justify-items:center;gap:1px;font-size:14px}
+.forecast .next,.dock-tools .chosen{border-color:#ffe082;background:#594433;color:#ffe69b}
+.forecast .delay,.dock-trace .warn{background:#5b3140;color:#ffc4b8}
+.forecast .passed{background:#1b514d;color:#b5ffe3}
+.oil{width:16px;height:21px;border:2px solid #809ba8;border-radius:8px 8px 4px 4px}
+.oil.full{background:#ffb440;border-color:#ffdf86}
+.dock-trace{display:grid;gap:4px;color:#9cecd4;line-height:1.45}
+.dock-trace span{border-radius:6px}
+.dock-trace span:first-child{color:#ffdf86}
+.dock-tools .hand button{min-height:70px;flex:1;font-size:18px}
+.dock-tools .branches{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.dock-tools .nights{border-top:1px solid #577078;padding-top:10px;margin-top:12px}
+@media(min-width:736px) and (max-height:620px){
+ .outing:has(.dock-layout){padding:6px;font-size:14px}
+ .outing:has(.dock-layout) .bar{margin:4px auto;gap:6px}
+ .dock-layout{margin:5px auto}
+ .dock-scene,.dock-tools{padding:6px}
+ .dock-scene .inlet{max-height:29dvh;margin:4px auto}
+ .dock-tools .nights{padding-top:5px}
+ .dock-tools button{padding:6px 8px}
+}
+@media(max-width:735px){
+ .dock-layout{display:block;margin:6px auto}
+ .dock-tools,.dock-scene{padding:6px}
+ .dock-scene .inlet{max-height:20dvh}
+ .dock-tools .hand button{min-height:50px}
+ .forecast>div{padding:3px;font-size:13px}
+ .outing .night-head h2{order:-1;width:100%;margin:0}
+ .outing:has(.dock-layout){padding:6px;font-size:14px}
+ .outing:has(.dock-layout) button{padding:5px 8px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .sail-in{animation:sail-in .6s ease-out}
+ .repel{animation:repel .6s ease-out}
+ @keyframes sail-in{from{transform:translate(-51px,0)}50%{transform:translate(-23px,-4px)}}
+ @keyframes repel{from{transform:translate(45px,10px)}}
+}
+@media(prefers-reduced-motion:reduce){.inlet .wag,.inlet .flow{animation:none}}
 </style>
 <main>
  <header>

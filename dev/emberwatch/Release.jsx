@@ -56,7 +56,8 @@ export default function Release({familyId, childId, claim}) {
         return // Unsupported Firebase project. The other games remain available.
       }
       const store = accountStore({repository,allowed,storage:()=>localStorage})
-      visit = {scope,allowed,store,release:true,outing:import.meta.env.VITE_EMBERWATCH_OUTING==='true',id:++generation.current,Trails:FireflyEntry}
+      visit = {scope,allowed,store,release:true,outing:import.meta.env.VITE_EMBERWATCH_OUTING==='true',
+        busyNight:import.meta.env.VITE_EMBERWATCH_BUSY_NIGHT==='true',id:++generation.current,Trails:FireflyEntry}
       setSession(visit)
     }
     const stops = checks.map(([ref,valid])=>onSnapshot(ref,{includeMetadataChanges:true},snap=>{
