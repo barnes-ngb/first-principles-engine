@@ -1,0 +1,25 @@
+* { box-sizing:border-box }
+body {
+  margin:0;
+  min-height:100dvh;
+  background:linear-gradient(160deg,#123c40,#1c2536);
+  color:#fff9e6;
+  font:18px/1.45 system-ui,sans-serif;
+}
+main { margin:auto; max-width:32rem; padding:clamp(16px,5vw,36px) }
+header { display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem }
+header strong { color:#ffd578; letter-spacing:.03em }
+form { display:grid; gap:18px }
+form :is(h1,p) { margin:0 }
+h1 { font-size:1.6rem }
+input, main button:not(.MuiButton-root) {
+  font:inherit;
+  border-radius:12px;
+  border:0;
+  padding:12px 18px;
+  min-height:48px;
+}
+input { width:100%; display:block; margin-top:6px }
+main button:not(.MuiButton-root) { background:#ffc756; color:#132533; font-weight:700; cursor:pointer }
+main header button:not(.MuiButton-root) { background:#31515d; color:white }
+:is(button,input):focus-visible { outline:3px solid #7ce2e9; outline-offset:3px }

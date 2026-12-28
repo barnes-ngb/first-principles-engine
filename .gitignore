@@ -35,3 +35,4 @@ functions/.runtimeconfig.json
 
 # TypeScript build info
 *.tsbuildinfo
+/dist-emberwatch-trial/

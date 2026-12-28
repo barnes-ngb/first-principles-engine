@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="connect-src http://127.0.0.1:9197 http://127.0.0.1:8187 'self' ws://127.0.0.1:* ws://localhost:*; frame-src 'none'; form-action 'none'; object-src 'none'">
+<title>Build Studio · Account emulator</title>
+</head>
+<body>
+<div id="root">Use the dedicated local Emberwatch server.</div>
+<script type="module">
+if (import.meta.env.DEV && import.meta.env.VITE_EMBERWATCH_ACCOUNT === true) import('/dev/emberwatch/account.jsx')
+</script>
+</body>
+</html>
