@@ -8,7 +8,15 @@ The authorized Emberwatch card in regular Build Studio and the local account emu
 
 Start with the editable example, **Fly to Moon → Flash → Fly home → Flash**. Tap **Try** to follow each step. **Play my game** hides the instructions. Watch the rings and tap the places in order. Move the last Flash one place left to make both flashes happen at the same bed. Flying alone creates no ring. Add up to four steps, select a step to move or remove it, clear the trail or reset the example. Both flower types can share a bed. A repeated destination makes a small hop.
 
-Only a completed rehearsal of the current trail with at least one Flash unlocks play. Replay has no penalty or response deadline. Slow trace shows the instructions again. Hiding the tab interrupts a demonstration and offers a restart. Leaving discards the game, including the trail and taps. This activity never opens, creates or syncs a village and adds no version, hours, evidence, reward or account setting. It does not enable the garden editor.
+Only a completed rehearsal of the current trail with at least one Flash unlocks play. Replay has no penalty or response deadline. Slow trace shows the instructions again. Hiding the tab interrupts a demonstration and offers a restart. Leaving discards unsaved changes and taps. This activity never opens, creates or syncs a village and adds no Studio version, hours, evidence, reward or account setting. It does not enable the garden editor.
+
+### My Firefly Game · FEAT-260
+
+After a successful **Try**, tap **Keep my game**. You can keep a game before anyone solves it. Look for **Saved in this browser**. Open Firefly Trails again on the same profile in the same browser. **Play mine** goes straight to the hidden challenge with the original flower locations. Replay and Slow replay keep the instructions hidden. **Change a copy** starts from the saved trail and layout. **Start example** uses the current garden or the practice layout. You can play the original while trying a variation. Only a tested copy and **Replace my game** replace the single saved game. Cancel leaves the copy open.
+
+The local slot `emberwatch:firefly:v1:<familyId>/<childId>` holds a schema, owner, revision, commands and frozen garden rule. It contains no taps, answers or village state. Replay derives the answer. The slot is separate from account history and the tablet demos. It has no upload, cross-device sync or recovery service. Clearing site data or losing the browser profile can remove it.
+
+Saving uses an exclusive Web Lock, checks the active visit again, compares the original bytes and verifies the write. Retry after a failed write keeps the tested edit. If another tab changed the game, Retry rereads the slot without saving. Test changes and confirm a replacement explicitly. Invalid or unreadable records stay protected. New saves and edits remain separate from village checkpoints, including local pending work.
 
 ## Courier’s Gardens · FEAT-257 and FEAT-258 · separate demos
 
