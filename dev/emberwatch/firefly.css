@@ -1,0 +1,75 @@
+#fly-modal {
+  position:fixed; inset:0; padding:0; margin:0; border:0;
+  width:100%; height:100dvh; max-width:100%; max-height:100dvh;
+  background:radial-gradient(ellipse at 30% 26%,#25435c,#121f35 62%,#0c1728);
+  color:#fff6d9; overscroll-behavior:contain;
+}
+#fly-game {
+  padding:16px 20px; margin:auto; min-height:100%; max-width:1200px;
+  font:700 clamp(15px,1.65vw,19px)/1.25 "Trebuchet MS",system-ui,sans-serif;
+  display:flex; flex-direction:column; justify-content:center; gap:20px; user-select:none;
+}
+#fly-game,#fly-game * {box-sizing:border-box}
+#fly-game header {display:flex; justify-content:space-between; align-items:center}
+#fly-game h2 {margin:0 0 4px; color:#ffeb9c; font:900 clamp(28px,4vw,43px)/1.1 Georgia,serif; text-shadow:0 3px #091928}
+#fly-game small {color:#a6e1d7; font-size:.9em}
+#fly-game button {
+  font:inherit; color:inherit; cursor:pointer; min-height:50px; padding:7px 9px;
+  background:#29455d; border:1px solid #527085; border-radius:13px;
+  box-shadow:0 3px #071421; touch-action:manipulation;
+  display:flex; align-items:center; justify-content:center; gap:5px;
+}
+#fly-game button:disabled {opacity:.53;cursor:default}
+#fly-game button:enabled:hover {filter:brightness(1.15)}
+#fly-game button:enabled:active {transform:translateY(2px)}
+#fly-game button:focus-visible {outline:3px solid #99ffe6;outline-offset:2px}
+#fly-game svg {width:1.65em;height:1.65em;flex:none}
+#fly-game #fly-exit {min-width:94px}
+#fly-game .fly-gold {background:linear-gradient(#ffe48b,#ffbc52);border-color:#fff0a3;color:#412716;box-shadow:0 3px #aa5631}
+#fly-game #fly-play {flex:1.6}
+#fly-game #fly-play:enabled {background:#90ebc1;color:#113136;box-shadow:0 3px #237460}
+.fly-layout {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(380px,1fr);align-items:center;gap:20px}
+.fly-scene {position:relative;border-radius:18px;overflow:hidden;box-shadow:0 0 0 2px #607a94,0 10px 28px #00102080}
+.fly-scene canvas {display:block;width:100%;height:auto;image-rendering:pixelated}
+.fly-stops {position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
+#fly-game .fly-stops button {padding:0 2px 5px;align-items:flex-end;opacity:1;background:none;border:0;box-shadow:none;outline-offset:-4px}
+#fly-game .fly-stops b {display:flex;align-items:center;justify-content:center;gap:4px;background:#0a1d31ed;border:1px solid #5d8192;padding:5px 9px;border-radius:10px}
+#fly-game .fly-stops svg {width:1.3em;height:1.3em}
+#fly-game .fly-stops button:enabled b {border:2px solid #ffea92;color:#ffea92;background:#19243f}
+#fly-status {text-align:center;color:#fff2b0;margin-top:20px;min-height:2.5em;font-size:1.13em}
+.fly-tools {display:grid;gap:12px;min-width:0}
+.fly-row,.fly-track {display:flex;gap:7px}
+.fly-row button {flex:1;min-width:0}
+#fly-game .fly-cards button,#fly-game .fly-add button {flex-direction:column;position:relative}
+#fly-game .fly-cards button {min-height:89px;background:#172c43;border:2px dashed #607791}
+#fly-game .fly-cards svg {width:2em;height:2em}
+#fly-game .fly-cards small {position:absolute;top:4px;left:6px;font-size:12px;color:inherit}
+#fly-game .fly-cards button[aria-pressed=true] {background:#374f52;color:#fff8bc;border:3px solid #ffe188;opacity:1}
+#fly-game .fly-add button {font-size:.9em;background:#235360;padding:9px 3px}
+.fly-track {align-items:center;justify-content:center;flex-wrap:wrap;min-height:44px;font-size:.88em;color:#b9efe3}
+.fly-track span {display:flex;align-items:center;gap:4px;background:#0e2135;border-radius:8px;padding:6px}
+#fly-game .fly-track svg {width:1.2em;height:1.2em}
+@media(max-width:880px) and (orientation:portrait), (max-width:740px) {
+  #fly-game {max-width:780px}
+  .fly-layout {grid-template-columns:1fr;gap:10px}
+  #fly-status {margin-top:16px}
+  #fly-game .fly-cards button {min-height:90px}
+}
+@media(max-height:620px) and (min-width:741px) {
+  #fly-game {font-size:14px;gap:9px;padding:8px 12px}
+  #fly-game h2 {font-size:26px}
+  #fly-game button {min-height:44px;padding:5px}
+  #fly-game .fly-cards button {min-height:68px}
+  .fly-tools {gap:9px}
+  .fly-layout {gap:14px;grid-template-columns:minmax(0,1.25fr) minmax(355px,1fr)}
+  #fly-game .fly-stops b {gap:2px;padding:3px 5px;font-size:13px}
+  .fly-track {min-height:26px;font-size:12px;gap:4px}
+  .fly-track span {padding:4px}
+}
+@media(max-width:560px) {
+  #fly-game {padding:10px;gap:10px;font-size:13px}
+  #fly-game button {padding:5px 2px;min-height:46px}
+  #fly-game .fly-stops b {padding:4px;font-size:12px}
+  #fly-game .fly-cards button {min-height:72px}
+  .fly-tools {gap:10px}
+}

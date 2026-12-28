@@ -3,6 +3,7 @@ import { doc, onSnapshot } from 'firebase/firestore'
 import { getFirebaseAuth } from '../../src/core/firebase/firebase'
 import { db } from '../../src/core/firebase/firestore'
 import { Card, StudioSession } from './Card'
+import { FireflyEntry } from './FireflyTrails'
 import { accountStore, tabletRepository } from './accountStore'
 
 // The parent page has already resolved the signed-in child, enrollment and
@@ -55,7 +56,7 @@ export default function Release({familyId, childId, claim}) {
         return // Unsupported Firebase project. The other games remain available.
       }
       const store = accountStore({repository,allowed,storage:()=>localStorage})
-      visit = {scope,allowed,store,release:true,id:++generation.current}
+      visit = {scope,allowed,store,release:true,id:++generation.current,Trails:FireflyEntry}
       setSession(visit)
     }
     const stops = checks.map(([ref,valid])=>onSnapshot(ref,{includeMetadataChanges:true},snap=>{

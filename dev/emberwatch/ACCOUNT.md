@@ -2,6 +2,14 @@
 
 Local engineering trial with synthetic identities only. Use the separate [browser-only fixture](README.md) for the earlier simulated account. Neither trial imports preview games, enables family access or changes the ordinary app’s game list.
 
+## Firefly Trails · FEAT-259
+
+The authorized Emberwatch card in regular Build Studio and the local account emulator offer **Firefly Trails** directly. The existing access and Studio claim checks apply. A first-time player can start the challenge before creating a village. Only a confirmed garden from the card’s verified view supplies the flower locations. Otherwise the practice garden places Moon at the bridge and Sun at the tower. Pending edits stay separate. A conflict can display the confirmed account garden without resolving either copy. The private tablet trial has no Firefly entry.
+
+Start with the editable example, **Fly to Moon → Flash → Fly home → Flash**. Tap **Try** to follow each step. **Play my game** hides the instructions. Watch the rings and tap the places in order. Move the last Flash one place left to make both flashes happen at the same bed. Flying alone creates no ring. Add up to four steps, select a step to move or remove it, clear the trail or reset the example. Both flower types can share a bed. A repeated destination makes a small hop.
+
+Only a completed rehearsal of the current trail with at least one Flash unlocks play. Replay has no penalty or response deadline. Slow trace shows the instructions again. Hiding the tab interrupts a demonstration and offers a restart. Leaving discards the game, including the trail and taps. This activity never opens, creates or syncs a village and adds no version, hours, evidence, reward or account setting. It does not enable the garden editor.
+
 ## Courier’s Gardens · FEAT-257 and FEAT-258 · separate demos
 
 Use the account emulator below with a disposable group. Open a village with a mailbox, or find the tower after night one and try the [lantern](README.md). After a real night reveals the bag, collect the bridge letter. In daylight, tap the mailbox or its stamp invitation. Bell remains available separately.
