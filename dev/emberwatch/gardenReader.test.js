@@ -2,10 +2,12 @@ import { expect, it, vi } from 'vitest'
 import { mountValley } from './valley'
 import { morning } from './rules'
 import { restore } from './store'
+import { river } from './outing'
 
 it('reopens gardens without the editor and keeps both rules through ordinary village play',()=>{
   const host = document.createElement('div')
   const world = {...morning(2,3),phase:'dawn',outcome:'rang',activeBell:'post',bell:'post',
+    river:{...river(),bridge:true,tried:1,plans:{wood:{target:3,repeat:false}},active:'wood'},
     seen:true,courier:'mailbox',garden:{stamp:'sun',then:'tower',else:'bridge'},
     undoGarden:{stamp:'moon',then:'tower',else:'tower'}}
   const save = vi.fn(candidate=>restore(candidate))
@@ -27,6 +29,8 @@ it('reopens gardens without the editor and keeps both rules through ordinary vil
     })
     expect(get('invite').textContent).toContain('Tonight')
     expect(get('garden')).toBeNull()
+    expect(get('pip').hidden).toBe(true)
+    expect(restore(save.mock.results[0].value).river).toStrictEqual(world.river)
     expect(world.day).toBe(3)
   } finally {
     game?.stop()

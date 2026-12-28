@@ -1,12 +1,15 @@
 // One canvas, clock and rule engine for practice and ordinary play.
 // Art, touch routes and encounter timing from prototypes/first-night.
+import { colors, hood, imp } from './valleySprites.js'
+import { openRiver } from './outingScreen.js'
+import { finishStock } from './outing.js'
 import template from './valley.html?raw'
 import { plantings } from './gardens.js'
 import { morning, DAY, NIGHT, marks, encounter, RETREAT, trace, applyPlan, undoPlan, beginNight, finishNight } from './rules.js'
 
 // The standalone preview and the loopback account fixture supply the editor.
 // Ordinary builds retain garden saves without importing the editor module.
-export function mountValley(host, visit, leave, gardenTools) {
+export function mountValley(host, visit, leave, gardenTools, outing, fromTrail) {
 const gardensEnabled=Boolean(gardenTools)
 const root = host.shadowRoot ?? host.attachShadow({ mode:'open' })
 root.innerHTML = template
@@ -218,7 +221,19 @@ const closeTo=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 function status(text){$('status').hidden=!text;$('status').textContent=text}
 
 let world=structuredClone(visit.world),g=world,trial=false,route=[],job=null,elapsed=0,lastFrame=0,flash=0,face=1,particles=[],toastTimer
-let conflict=false
+let conflict=false, expedition=null
+function invitation(){
+ if(!outing||trial||g.phase==='night'||menu.open||expedition||conflict)return
+ clearMove()
+ panel('The Lost Courier','Follow Pip’s letters to the river. Pip works only at the river. Your village clock waits here. Save big discoveries to your account as you go?',[
+  ['Follow Pip & save',()=>{
+   expedition=openRiver({menu,visit,speak,leave,close:()=>{expedition=null;closePanel();swap(world)},
+    read:()=>world,write:next=>{if(!checkpoint(next))return false;g=world=next;return true},
+    blocked:()=>stopped||conflict})
+  },'gold'],['Later',closePanel]
+ ])
+}
+$('pip').onclick=invitation
 function checkpoint(candidate=world){
  if(stopped||conflict)return false
  try{
@@ -324,12 +339,13 @@ function walk(target,action){
 }
 function gather(i){
  if(g.taken&(1<<i))return;
- g.taken|=1<<i;g.wood++;burst(...logs[i],'#ffdb62');
+ g.taken|=1<<i;g.wood++;if(outing&&!trial)finishStock(g);burst(...logs[i],'#ffdb62');
  say('+1 log'+(g.wood===g.price&&!g.gate&&!g.damage?' · Tap the gate!':''),1.3);saveAction()
 }
 function tap(x,y){
  if($('menu').open||document.hidden)return;
  let pos=point(x,y);
+ if(outing&&!trial&&g.phase!=='night'&&closeTo(pos,point(148,104))<17){invitation();return}
  if(g.phase==='night'&&!turning()&&closeTo(pos,point(raider().x,raider().y-8))<28){
   burst(x,y,'#eba7ff');dawn('chased');return
  }
@@ -439,6 +455,11 @@ function refresh(){
  const isNight=g.phase==='night',isDawn=g.phase==='dawn',t=g.clock;
  const text=task();
  $('count').textContent=g.wood;
+ $('pip').hidden=!outing||trial||isNight
+ if(outing&&!trial){
+  const q=g.river
+  $('pip').textContent='✉ Follow Pip'+(q?.active?' · '+q.active+' '+(q.done?'done':q.paused?'paused':'at river'):'')
+ }
  $('goal').textContent=text[0];$('sub').textContent=text[1];
  $('stamp').textContent=isDawn?'Dawn':isNight?'Night '+g.day:(t>DAY-14?'Dusk':'Day')+' '+g.day;
  $('sun').innerHTML=icon(isNight?'moon':'sun');
@@ -489,7 +510,7 @@ function panel(title,body,actions,extra='',cap='Emberwatch',escape=closePanel){
  menu.scrollTop=0;
  if(conflict)dismiss=()=>{};
 }
-menu.oncancel=e=>{e.preventDefault();dismiss()};
+menu.oncancel=e=>{e.preventDefault();if(expedition&&!conflict)expedition.back();else dismiss()};
 function startPrompt(){
  if(route.length&&job){say('Let your hero finish first.');return}
  if(g.gate){night();return}
@@ -628,6 +649,7 @@ function exit(){
  ])
 }
 function pauseGame(){
+ if(expedition&&!conflict){expedition.back();return}
  if(conflict)return
  const ok=checkpoint()
  if(conflict)return
@@ -660,39 +682,7 @@ listen(window,'pagehide',()=>{if(!trial)checkpoint()});
 listen(window,'keydown',e=>{if(e.key==='Escape'&&!menu.open){e.preventDefault();pauseGame()}});
 
 // Sprites use a one-pixel outline so they remain legible against grass and water.
-const hood=[
-'      ######     ',
-'    ##rrrrrr##   ',
-'   #roooorrrrr#  ',
-'  #roorrrrdddd#  ',
-'  #rrr######dd#  ',
-' #rrr#vvvvvv#dd# ',
-' #rr#vvyvvyvv#d# ',
-' #rd#vvyvvyvv#d# ',
-' #dd#vvvvvvvv#d# ',
-'  #dd########d#  ',
-'   #roorrrrrr#   ',
-'  #adrrdddadba#  ',
-'  #aabbggbbbaa#  ',
-'  #p#bbgygbb#p#  ',
-'   ##bbbbbbb##   ',
-'    #aa###aa#    ',
-'    #### ####    '];
-const imp=[
-' #         # ',
-' #l#     #l# ',
-' #pl#####lp# ',
-' #ppplllppp# ',
-'#pppppppppdd#',
-'#pd##ppp##dd#',
-'#ddyydddyydd#',
-'#ddyydddyydd#',
-' #ddddddddd# ',
-'#lpddfffddpl#',
-' #pdddddddp# ',
-'  ###ddd###  ',
-'   ##   ##   '];
-const colors={'#':'#241f33',r:'#e94730',o:'#ff9952',d:'#922c36',v:'#33263b',y:'#fff1a4',b:'#328299',a:'#925337',g:'#f6ae34',p:'#ffcd90'};
+
 function sprite(data,x,y,palette,dir=1,scale=1){
  data.forEach((row,j)=>[...row].forEach((k,i)=>{if(palette[k]){
   const u=(i-floor(row.length/2))*dir,v=j-data.length;
@@ -877,6 +867,20 @@ function draw(){
  }
  if(gardensEnabled&&g.garden)gardenTools.drawBeds(ctx,plantings(g.garden),nightfall>.55,elapsed)
  if(g.seen){drawBell();drawPost()}
+ if(outing&&!trial){
+  if(g.river?.dock){
+   box(301,215,34,11,'#31333799')
+   for(let i=0;i<6;i++)box(300+i*6,211,5,14,i%2?'#daa368':'#e5b275')
+   for(let x of [300,330]){
+    post(x,215,9);post(x,226,9)
+   }
+   glow(330,202,20,'#fff173cc');box(328,199,5,6,'#fff56f')
+  }
+  if(g.phase!=='night'){
+   letter(167,99);letter(194,107)
+   sprite(['r     r','rr   rr',' rrrrr ',' #rrr# ',' wrrrrw','  ww#ww','   rrr ','   # # '],148,112+sin(elapsed*4),{r:'#f86923','#':'#351e32',w:'#fff7c4'},1,2)
+  }
+ }
  if(g.phase==='night'){
   const m=raider();shadow(m.x,m.y,12);glow(m.x,m.y-8,24,'#dc54ff8c');
   ctx.save();ctx.translate(round(m.x),round(m.y-abs(sin(elapsed*8))*3));ctx.scale(2,2);
@@ -911,10 +915,15 @@ function frame(now){
 }
 
 refresh();draw();canvas.focus()
+if(fromTrail){
+ if(g.phase==='night')say('Follow Pip at dawn!',4)
+ else invitation()
+}
 frameId=requestAnimationFrame(frame)
 return {
  world:()=>structuredClone(world), game:()=>structuredClone(g), exit:visit.confirm ? pauseGame : exit,
  stop(){
+  expedition?.stop()
   stopped=true;events.abort();cancelAnimationFrame(frameId);clearTimeout(toastTimer)
   clearMove();pointer=null;menu.close()
   if(audio)audio.close().catch(()=>{})
