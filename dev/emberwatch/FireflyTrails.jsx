@@ -31,10 +31,12 @@ export function FireflyEntry({view,claim,allowed}) {
     if (!release) return
     const modal = dialog.current
     const token = crypto.randomUUID()
-    const back = ()=>{if (history.state?.firefly!==token) close()}
-    function close(mounted=true) {
+    let pending
+    const back = ()=>{if (history.state?.firefly!==token) finish(true)}
+    function finish(mounted) {
       if (!exit.current) return
       exit.current=null
+      clearTimeout(pending)
       window.removeEventListener('popstate',back)
       modal.close()
       release()
@@ -42,7 +44,21 @@ export function FireflyEntry({view,claim,allowed}) {
         setGame(null)
         entry.current?.focus()
       }
-      if (history.state?.firefly===token) history.back()
+    }
+    function close(mounted=true) {
+      if (!mounted) {
+        // A revoked or replaced child cannot wait for navigation to finish.
+        const pop = !pending && history.state?.firefly===token
+        finish(false)
+        if (pop) history.back()
+        return
+      }
+      if (history.state?.firefly!==token) {finish(true);return}
+      if (pending) return
+      // Keep the chooser inert until this Back has settled. Otherwise a
+      // fast second launch receives the old popstate and instantly exits.
+      pending=setTimeout(()=>finish(true),1200)
+      try {history.back()} catch {finish(true)}
     }
     exit.current=close
     try {

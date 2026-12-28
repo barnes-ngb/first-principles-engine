@@ -93,7 +93,10 @@ it('requires both fresh settings, verifies them again in the transaction and cre
 it('runs Firefly Trails without starting a village and releases the Studio claim on revocation',async()=>{
   const releaseGame=vi.fn()
   const claim=vi.fn(()=>releaseGame)
-  const historyPush=vi.spyOn(history,'pushState').mockImplementation(()=>{})
+  let state=null
+  const historyPush=vi.spyOn(history,'pushState').mockImplementation(next=>{state=next})
+  vi.spyOn(history,'state','get').mockImplementation(()=>state)
+  const back=vi.spyOn(history,'back').mockImplementation(()=>{})
   const modal=HTMLDialogElement.prototype
   const original=[modal.showModal,modal.close]
   modal.showModal=function(){this.open=true}
@@ -117,11 +120,22 @@ it('runs Firefly Trails without starting a village and releases the Studio claim
     fireEvent.click(screen.getByText('Clear'))
     expect(screen.getByText('Try')).toBeDisabled()
     fireEvent.click(screen.getByText('Leave'))
+    fireEvent.click(screen.getByText('Leave'))
+    fireEvent.click(button)
+    expect(back).toHaveBeenCalledTimes(1)
+    expect(claim).toHaveBeenCalledTimes(2)
+    expect(releaseGame).not.toHaveBeenCalled()
+    state=null
+    fireEvent.popState(window)
     expect(releaseGame).toHaveBeenCalledTimes(1)
     fireEvent.click(button)
     expect(screen.getByText('Try')).toBeEnabled()
     fireEvent.click(screen.getByText('Try'))
+    fireEvent.click(screen.getByText('Leave'))
     send(release,{...grant,enabled:false})
+    state=null
+    fireEvent.popState(window)
+    expect(back).toHaveBeenCalledTimes(2)
     expect(screen.queryByLabelText('Firefly Trails')).toBeNull()
     expect(releaseGame).toHaveBeenCalledTimes(2)
     expect(localStorage.length).toBe(0)
