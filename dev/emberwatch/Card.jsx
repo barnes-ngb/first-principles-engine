@@ -137,7 +137,7 @@ function Village({session,claim}) {
   return <Paper component="section" aria-label="Emberwatch" variant="outlined" sx={{p:2,borderRadius:2}}>
     <Stack spacing={1.5}>
       <Typography variant="h6" component="h2" fontWeight={800}>🔥 Emberwatch</Typography>
-      {view && !view.error && session.Trails && <session.Trails view={view} claim={claim} allowed={allowed}/>}
+      {view && !view.error && session.Trails && <session.Trails view={view} claim={claim} allowed={allowed} scope={session.scope}/>}
       {!view ? <span>Checking village…</span> : view.error ? <>
         <span role="alert">{view.error}</span><Button ref={primary} onClick={()=>run()}>Retry</Button>
       </> : view.conflict ? <>

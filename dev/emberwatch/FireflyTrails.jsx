@@ -3,6 +3,7 @@ import { Button } from '@mui/material'
 import { plantings, starter } from './gardens'
 import { commands, confirmedGarden, example, traceTrail } from './firefly'
 import { stage, stops } from './fireflyScene'
+import { fireflySlot } from './fireflyStore'
 import './firefly.css'
 
 const paths = {
@@ -19,7 +20,7 @@ function Icon({name}) {
   return <svg aria-hidden="true" viewBox="0 0 24 24">{paths[name]}</svg>
 }
 
-export function FireflyEntry({view,claim,allowed}) {
+export function FireflyEntry({view,claim,allowed,scope}) {
   const [game,setGame] = useState(null)
   const exit = useRef(null)
   const dialog = useRef(null)
@@ -65,7 +66,11 @@ export function FireflyEntry({view,claim,allowed}) {
       modal.showModal()
       history.pushState({...history.state,firefly:token},'')
       window.addEventListener('popstate',back)
-      setGame({garden:confirmedGarden(view)})
+      const active = ()=>exit.current===close && !pending && allowed()
+      const slot = fireflySlot(scope,active)
+      let initial=null, unread=false
+      try {initial=slot.load()} catch {unread=true}
+      setGame({garden:confirmedGarden(view),slot,initial,unread,active})
     } catch {
       close()
     }
@@ -78,7 +83,7 @@ export function FireflyEntry({view,claim,allowed}) {
     </Button>
     <dialog ref={dialog} id="fly-modal" aria-label="Firefly Trails"
       onCancel={event=>{event.preventDefault();exit.current?.()}}>
-      {game && <Trails garden={game.garden} leave={()=>exit.current?.()}/>}
+      {game && <Trails {...game} leave={()=>exit.current?.()}/>}
     </dialog>
   </>
 }
@@ -87,17 +92,23 @@ function Places({places}) {
   return places.map((place,i)=><span key={i}><Icon name={place}/>{names[place]}</span>)
 }
 
-export function Trails({garden,leave}) {
-  const [program,setProgram] = useState(example)
+export function Trails({garden,leave,slot,initial,unread,active}) {
+  const [saved,setSaved] = useState(initial)
+  const [fault,setFault] = useState(unread?'read':null)
+  const [kept,setKept] = useState(false)
+  const [layout,setLayout] = useState(initial?.garden??garden??starter)
+  const [program,setProgram] = useState(initial?.program??example)
   const [selected,select] = useState(0)
   const [tested,setTested] = useState(null)
-  const [phase,setPhase] = useState('edit')
+  const [phase,setPhase] = useState(initial?'shelf':'edit')
   const [run,setRun] = useState(null)
   const [step,setStep] = useState(0)
   const [answer,setAnswer] = useState([])
   const canvas = useRef(null)
   const paint = useRef(null)
-  const plots = useMemo(()=>plantings(garden??starter),[garden])
+  const mine = run?.mine && ['watch','answer','paused','result'].includes(phase)
+  const scene = mine || phase==='shelf' ? saved.garden : layout
+  const plots = useMemo(()=>plantings(scene),[scene])
   const rehearsal = phase==='try'
   const editing = phase==='edit'
   const watching = phase==='watch'
@@ -137,7 +148,7 @@ export function Trails({garden,leave}) {
         }
         paint.current(run.trace.steps[index],(time-start)/(run.slow?1900:1100),time/1000)
       } else {
-        const end = tested?.steps.at(-1)?.to
+        const end = (mine ? run.trace : tested)?.steps.at(-1)?.to
         paint.current(end?{from:end,to:end,command:'idle'}:null,1,time/1000)
       }
       frame=requestAnimationFrame(tick)
@@ -148,9 +159,11 @@ export function Trails({garden,leave}) {
       cancelAnimationFrame(frame)
       document.removeEventListener('visibilitychange',pause)
     }
-  },[phase,run,tested])
+  },[phase,run,tested,mine])
 
   function change(next,index) {
+    setKept(false)
+    if (fault==='write') setFault(null)
     setProgram(next)
     select(Math.max(0,Math.min(next.length-1,index)))
     setTested(null)
@@ -163,9 +176,10 @@ export function Trails({garden,leave}) {
     next.splice(selected+offset,0,item)
     change(next,selected+offset)
   }
-  function begin(mode,slow=false) {
-    const trace = mode==='try' ? traceTrail(program,garden??starter) : tested
-    setRun({mode,trace,slow})
+  function begin(mode,slow=false,original=false) {
+    const trace = original ? traceTrail(saved.program,saved.garden)
+      : mode==='try' ? traceTrail(program,layout) : tested
+    setRun({mode,trace,slow,mine:original})
     setStep(0)
     setAnswer([])
     setPhase(mode)
@@ -174,22 +188,55 @@ export function Trails({garden,leave}) {
     if (!answering) return
     const next=[...answer,place]
     setAnswer(next)
-    if (next.length===tested.flashes.length) setPhase('result')
+    if (next.length===run.trace.flashes.length) setPhase('result')
   }
   const canPlay = Boolean(tested?.flashes.length)
+  function startCopy(fromSaved) {
+    setLayout(fromSaved?saved.garden:garden??starter)
+    change(fromSaved?saved.program:example,0)
+    setPhase('edit')
+  }
+  function reread() {
+    try {
+      const latest=slot.load()
+      setSaved(latest)
+      setFault(null)
+      setKept(false)
+    } catch {setFault('read')}
+  }
+  async function keep() {
+    if (!canPlay || !active() || phase==='saving') return
+    setPhase('saving')
+    try {
+      const next=await slot.keep(tested.steps.map(step=>step.command),layout)
+      if (!active()) return
+      setSaved(next)
+      setKept(true)
+      setFault(null)
+    } catch (error) {
+      if (active()) setFault(error.message==='stale'?'stale':'write')
+    } finally {
+      if (active()) setPhase('edit')
+    }
+  }
   function status() {
+    if (phase==='shelf') return 'Play your saved game or change a copy.'
+    if (phase==='confirm') return 'Replace your saved game with this trail?'
+    if (phase==='saving') return 'Saving…'
     if (phase==='paused') return 'Ready to watch again?'
     if (rehearsal) return (step+1)+' · '+labels[program[step]]
     if (watching) return 'Watch for rings. Remember where they flash!'
-    if (answering) return 'Tap the places in order · '+(answer.length+1)+' of '+tested.flashes.length
-    if (result) return answer.every((v,i)=>v===tested.flashes[i])?'You found every flash!':'Let’s compare the trails.'
+    if (answering) return 'Tap the places in order · '+(answer.length+1)+' of '+run.trace.flashes.length
+    if (result) return answer.every((v,i)=>v===run.trace.flashes[i])?'You found every flash!':'Let’s compare the trails.'
     if (!program.length) return 'Tap a picture to add your first step.'
     if (tested && !canPlay) return full?'Remove a step, then add Flash.':'Add Flash to make a game.'
     if (tested) return 'Ready! Play it yourself or pass the tablet.'
     return full?'Try the trail or tap a step to change it.':'Tap to add a step, or try your trail.'
   }
   return <div id="fly-game" data-phase={phase}>
-    <header><div><h2>Firefly Trails</h2><small>{garden?'Your garden':'Practice garden'} · This visit only</small></div>
+    <header><div><h2>{phase==='shelf' || mine ? 'My Firefly Game':'Firefly Trails'}</h2>
+      <small id="fly-save-status" role="status">{phase==='shelf'||mine||kept?'Saved in this browser':
+        (saved?'Editing a copy':garden?'Your garden':'Practice garden')+' · This visit only'}</small></div>
       <button id="fly-exit" onClick={leave}>Leave</button></header>
     <div className="fly-layout">
       <section>
@@ -202,8 +249,23 @@ export function Trails({garden,leave}) {
           </div>
         </div>
         <div role="status" id="fly-status">{status()}</div>
+        {editing && fault && <div className="fly-fault" role="alert">
+          {fault==='stale'?'Game changed in another tab. Check again before saving.':
+            fault==='read'?'Can’t read your game. You can still practice.':'Couldn’t save. Your edit is still here.'}
+          <button id="fly-retry" onClick={fault==='write'?keep:reread}>Retry</button>
+        </div>}
       </section>
       <section className="fly-tools">
+        {phase==='shelf' && <>
+          <button className="fly-gold" id="fly-mine" onClick={()=>begin('watch',false,true)}><span aria-hidden="true">▶</span> Play mine</button>
+          <button id="fly-copy" onClick={()=>startCopy(true)}>Change a copy</button>
+          <button id="fly-new" onClick={()=>startCopy(false)}>Start example</button>
+        </>}
+        {phase==='confirm' && <>
+          <div className="fly-track"><b>New flashes</b><Places places={tested.flashes}/></div>
+          <button className="fly-gold" id="fly-replace" onClick={keep}>Replace my game</button>
+          <button id="fly-cancel" onClick={()=>setPhase('edit')}>Cancel</button>
+        </>}
         {(editing||rehearsal) && <>
           <div className="fly-row fly-cards">
             {Array.from({length:4},(_,i)=><button id={'fly-step-'+i} key={i}
@@ -227,24 +289,27 @@ export function Trails({garden,leave}) {
             {canPlay && <div className="fly-track"><b>Flashes</b><Places places={tested.flashes}/></div>}
             <div className="fly-row">
               <button id="fly-try" className="fly-gold" disabled={!program.length} onClick={()=>begin('try')}>Try</button>
-              <button id="fly-play" disabled={!canPlay} onClick={()=>begin('watch')}>Play my game</button>
+              <button id="fly-play" disabled={!canPlay} onClick={()=>begin('watch')}>{saved && !kept?'Play copy':'Play my game'}</button>
+              {canPlay && !kept && !fault && <button id="fly-keep" onClick={saved?()=>setPhase('confirm'):keep}>Keep my game</button>}
             </div>
             <div className="fly-row">
               <button id="fly-reset" onClick={()=>change(example,0)}>Reset example</button>
               <button id="fly-slow" disabled={!program.length} onClick={()=>begin('try',true)}>Slow trace</button>
+              {saved && !kept && !fault && <button id="fly-mine" onClick={()=>begin('watch',false,true)}>Play mine</button>}
             </div>
           </>}
         </>}
-        {phase==='paused' && <button className="fly-gold" id="fly-resume" onClick={()=>begin(run.mode,run.slow)}>Watch again</button>}
+        {phase==='paused' && <button className="fly-gold" id="fly-resume" onClick={()=>begin(run.mode,run.slow,run.mine)}>Watch again</button>}
         {(answering||result)&&<>
-          {result&&<div id="fly-expected" className="fly-track"><b>Flashed</b><Places places={tested.flashes}/></div>}
+          {result&&<div id="fly-expected" className="fly-track"><b>Flashed</b><Places places={run.trace.flashes}/></div>}
           <div id="fly-answer" className="fly-track"><b>Your taps</b><Places places={answer}/></div>
           <div className="fly-row">
-            <button id="fly-replay" className="fly-gold" onClick={()=>begin('watch')}>Replay</button>
-            <button id="fly-slow" onClick={()=>begin('try',true)}>Slow trace</button>
+            <button id="fly-replay" className="fly-gold" onClick={()=>begin('watch',false,mine)}>Replay</button>
+            <button id="fly-slow" onClick={()=>begin(mine?'watch':'try',true,mine)}>{mine?'Slow replay':'Slow trace'}</button>
           </div>
         </>}
-        {!editing&&<button id="fly-edit" onClick={()=>setPhase('edit')}>Edit trail</button>}
+        {(watching||answering||result||rehearsal||phase==='paused')&&
+          <button id="fly-edit" onClick={()=>setPhase('edit')}>{mine?'Back to copy':'Edit trail'}</button>}
       </section>
     </div>
   </div>
