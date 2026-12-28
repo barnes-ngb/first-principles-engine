@@ -8,11 +8,14 @@ function summary({world:g}, detailed=false) {
   const phase = g.phase === 'night' ? 'Night ' : g.phase === 'dawn' ? 'Dawn ' : 'Day '
   const details = [phase+g.day, g.wood+(g.wood===1?' log':' logs'), gate]
   if (g.seen) details.push('Bell at the '+bell(g.bell))
+  if (g.shine) details.push('Light at the '+bell(g.shine))
+  if (g.courier) details.push(g.courier==='clue'?'Letter on bridge':'Mailbox by cottage')
   if (detailed) {
     details.push(Math.floor(g.clock)+'s', 'Gate costs '+g.price+' logs',
       'Spent '+g.invested, 'Rule revision '+g.ruleRevision)
     if (g.activeBell) details.push('This night at the '+bell(g.activeBell))
-    if (g.undoBell) details.push('Undo to '+bell(g.undoBell))
+    if (g.activeShine) details.push('Path light at '+bell(g.activeShine))
+    if (g.undoBell) details.push('Undo to '+bell(g.undoBell)+(g.undoShine?', light at '+bell(g.undoShine):', light off'))
   }
   return details.join(' · ')
 }

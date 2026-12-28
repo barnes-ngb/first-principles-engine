@@ -48,6 +48,39 @@ async function play(store,wood=1) {
   visit.confirm()
 }
 describe('account continuity',()=>{
+  it('keeps a schema 2 bell receipt untouched, then syncs a new plan through an exact retry',async()=>{
+    const a=device()
+    const visit=a.open(await a.inspect())
+    const old={...morning(),seen:true,bell:'post',undoBell:'pine'}
+    visit.save(old)
+    visit.confirm()
+    const before=await a.inspect('leave')
+    const receipt=a.accountKey+'/operations/'+before.local.id
+
+    const b=device(sessionStorage)
+    const reopened=b.open(await b.inspect())
+    expect(reopened.world).toStrictEqual(old)
+    expect(await b.inspect()).toStrictEqual(before)
+
+    const next={...old,bell:'pine',shine:'post',undoBell:'post',ruleRevision:1}
+    fault='write'
+    expect(()=>reopened.save(next)).toThrow()
+    fault='none'
+    expect(await b.inspect()).toStrictEqual(before)
+    reopened.save(next)
+    expect(records.get(a.accountKey)).toStrictEqual(before.local)
+    reopened.confirm()
+    fault='lost'
+    const pending=await b.inspect('leave')
+    expect(pending.local.pending).toBe(true)
+    expect(pending.local.base).toBe(before.local.id)
+    fault='none'
+    const after=await b.inspect('sync',pending)
+    expect(after.local).toStrictEqual({...pending.local,pending:false})
+    expect(after.local.world).toStrictEqual(next)
+    expect(records.get(receipt)).toStrictEqual(before.local)
+    expect(await a.inspect()).toStrictEqual(after)
+  })
   it('never sends a crash checkpoint without confirmation',async()=>{
     const a = device()
     a.open(await a.inspect())

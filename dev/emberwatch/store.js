@@ -1,4 +1,4 @@
-import { DAY, NIGHT, morning } from './rules.js'
+import { DAY, NIGHT, morning, marks } from './rules.js'
 
 function requireValid(ok) {
   if (!ok) throw new Error('Cannot verify this village')
@@ -28,7 +28,13 @@ export function restore(source) {
     (g.phase === 'dawn' ? ['held','out','chased','rang'].includes(g.outcome) : g.outcome === '') &&
     (g.seen ? bell(g.bell) : g.bell === undefined) &&
     [g.activeBell, g.undoBell].every(value => value === undefined || bell(value)) &&
-    Object.keys(g).every(k => Object.hasOwn(morning(), k) || ['activeBell','bell','undoBell'].includes(k)))
+    [g.shine, g.activeShine, g.undoShine].every(value => value === undefined || bell(value)) &&
+    (!g.activeShine || g.activeBell !== undefined) && (!g.undoShine || g.undoBell !== undefined) &&
+    (g.chaseAt === undefined || (g.phase === 'dawn' && g.outcome === 'chased' &&
+      Number.isFinite(g.chaseAt) && g.chaseAt >= 0 && g.chaseAt < marks[g.activeBell])) &&
+    (g.courier === undefined || (g.seen && ['clue','mailbox'].includes(g.courier))) &&
+    Object.keys(g).every(k => Object.hasOwn(morning(), k) ||
+      ['activeBell','bell','undoBell','activeShine','shine','undoShine','chaseAt','courier'].includes(k)))
   return g
 }
 
