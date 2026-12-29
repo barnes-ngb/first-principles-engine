@@ -1,20 +1,10 @@
 import { nightPicture, weatherIcon } from './nightPicture.js'
+import { decision, nights, names, actions, cost } from './dockRules.js'
+import { practiceTrip } from './practiceTrip.js'
+import { waiting } from './tripPicture.js'
 
-export const nights=['SS..','SG..','.S.G','..GS']
-const names={S:'Shadow',G:'Fog','.':'Clear'}
-const actions={watch:'Watch',fetch:'Fetch'}
-const cost=sky=>sky==='G'?2:1
+export { decision, nights }
 const example={below:2,shadow:''}
-
-// Each step is a complete, inspectable decision on a disposable lamp.
-// Village stock, clock and active job never enter the simulation.
-export function decision(before,sky,rule,hand){
-  const branch=hand?'hand':sky==='S'&&rule.shadow?'shadow':before<rule.below?'below':'else'
-  const action=hand || (branch==='shadow'?rule.shadow:branch==='below'?'fetch':'watch')
-  const filled=action==='fetch'?Math.min(4,before+2):before
-  const miss=filled<cost(sky)?'Lamp went out':sky==='S'&&action!=='watch'?'Shadow slipped past':''
-  return {sky,branch,action,before,filled,fuel:Math.max(0,filled-cost(sky)),miss}
-}
 
 function describe(rule){
   if(!rule)return 'Play by hand'
@@ -27,7 +17,7 @@ export function busyDock({screen,menu,button,bar,add,read,change,home,back,draw,
   let index=(rule.night??1)-1, turns=[], teaching=false, pause=false
   let played=Boolean(read().river.routine), idea=Boolean(rule.shadow), picking=false
   // Hand play can change its forecast. Keep the editor's forecast with its draft.
-  let draftIndex=null, restoredHand=false
+  let draftIndex=null, restoredHand=false, trip=null
   function reset(){
     restoredHand=false
     turns=[]
@@ -117,7 +107,10 @@ export function busyDock({screen,menu,button,bar,add,read,change,home,back,draw,
       else if(rule.shadow)tile(panel,'Otherwise…','pip-state')
     }
   }
-  return function show(){
+  function exit(){trip=null;draw()}
+  return {show,back:()=>trip?exit():back()}
+  function show(){
+    if(trip)return trip()
     const {routine,previous}=read().river
     const sky=nights[index], n=turns.length, done=n===4
     const last=turns.at(-1), fuel=last?.fuel??2
@@ -172,6 +165,17 @@ export function busyDock({screen,menu,button,bar,add,read,change,home,back,draw,
     const caption=done?won?'★ Boat home!':'Boat waiting · '+(4-progress)+' delayed':
       names[sky[n]]+' next · '+(sky[n]==='S'?'Keep watch!':'Costs '+cost(sky[n])+' fuel')
     tile(right,caption,'dock-caption')
+    if(done){
+      const invite=button(line(left),'Help them cross',()=>{
+        const draft=teaching&&won
+        trip=practiceTrip({screen,menu,button,add,line,tile,draw,speak,
+          exit,
+          source:draft?'My test':routine?'Saved rule':'Demo',
+          original:draft?rule:routine??{below:3,shadow:'watch'}})
+        draw()
+      },true)
+      invite.insertAdjacentHTML('afterbegin',waiting)
+    }
     if(teaching){
       priority(right,last)
       rules(right,last)

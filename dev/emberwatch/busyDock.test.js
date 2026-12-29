@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { decision, nights } from './busyDock'
+import { crossings, playTurn } from './practiceTrip'
 import { morning } from './rules'
 import { restore } from './store'
 import { assign, river } from './outing'
@@ -52,7 +53,8 @@ function open(start,busyNight=true){
   const write=vi.fn(next=>{g=restore(next);return true})
   const milestone=vi.fn(async()=>true)
   const close=vi.fn()
-  visit=openRiver({menu,read,write,visit:{milestone},busyNight,close,leave:vi.fn(),blocked:()=>false,speak:vi.fn()})
+  const speak=vi.fn()
+  visit=openRiver({menu,read,write,visit:{milestone},busyNight,close,leave:vi.fn(),blocked:()=>false,speak})
   function find(label){
     const buttons=[...menu.querySelectorAll('button')]
     const name=el=>el.getAttribute('aria-label')??el.textContent
@@ -66,7 +68,7 @@ function open(start,busyNight=true){
       await Promise.resolve()
     }
   }
-  return {menu,tap,find,read,write,milestone,close}
+  return {menu,tap,find,read,write,milestone,close,speak}
 }
 const hand=['Busy Night','Watch','Watch','Fetch','Watch','Teach Pip']
 const test=['Test','Next turn','Next turn','Next turn']
@@ -181,4 +183,115 @@ it('keeps the reader usable with the writer off',async()=>{
   expect(find('Busy Night')).toBeUndefined()
   await tap('Gather')
   expect(read().river).toMatchObject({routine:own,previous:simple})
+})
+
+it('needs different fuel settings to get everyone home on the three practice routes',()=>{
+  const winners=crossings.map(({sky,goal})=>{
+    const thresholds=new Set()
+    for(const below of [1,2,3])for(const shadow of ['','watch','fetch'])for(let mask=0;mask<16;mask++){
+      let state
+      for(let i=0;i<4;i++){
+        state=playTurn(state,sky[i],{below,shadow},Boolean(mask&(1<<i)),goal)
+        if(state.blocked||state.pip.miss)break
+      }
+      if(state.moves===4&&state.guided===goal)thresholds.add(below)
+    }
+    return [...thresholds]
+  })
+  expect(winners).toEqual([[1],[2],[3]])
+})
+
+const guide='Guide someone', fuel='Bring fuel', enter='Help them cross'
+it('shows the tradeoff, replays a copy and keeps a real job paused on a legacy dock',async()=>{
+  vi.useFakeTimers()
+  const g=lighted()
+  g.river.tried=1
+  assign(g.river,'wood',{repeat:true,target:3})
+  const {tap,menu,read,find,speak,write,milestone}=open(g)
+  await tap(...hand.slice(0,-1),enter,'Hear clue','Show me')
+  expect(speak).toHaveBeenCalledWith(expect.stringContaining('You go first'))
+  expect(menu.textContent).toContain('Shadow first → Watch')
+  await tap('My turn',guide,guide,guide)
+  expect(menu.textContent).toContain('Pip needs a can')
+  expect(menu.textContent).toContain('Boat 2 / 4')
+  await tap('Back one',fuel,fuel)
+  expect(menu.textContent).toContain('Boat home · 1 waiting')
+  expect(menu.textContent).toContain('Could Pip fetch less often?')
+  expect(find('Edit copy').className).toBe('gold')
+  await tap('Turn 3')
+  expect(find('Edit copy').className).not.toBe('gold')
+  expect(find('Back to trip').className).toBe('gold')
+  expect(menu.textContent).toContain('Turn 3 · Bring fuel · 0 < 3 → Fetch')
+  await tap('Back to trip','Edit copy','1','Try copy',guide,guide,fuel,guide)
+  expect(menu.querySelector('.branches').textContent).toContain('Before · 3 · Watch · 2 cans used · Boat home · 1 waiting')
+  expect(menu.querySelector('.branches').textContent).toContain('Now · 1 · Watch · 1 can used · Everyone home!')
+  expect(menu.querySelectorAll('.welcome')).toHaveLength(3)
+  await tap('Fog',guide,fuel)
+  expect(menu.textContent).toContain('Lamp went out')
+  await tap('Edit copy','2','Try copy',guide,fuel,fuel,guide)
+  expect(menu.textContent).toContain('Everyone home!')
+  await tap('Late shadow','Edit copy','3','Try copy',fuel,guide,fuel,guide)
+  expect(menu.textContent).toContain('Everyone home!')
+  await vi.advanceTimersByTimeAsync(10000)
+  await tap('Back to night')
+  expect(find('Apply')).toBeUndefined()
+  expect(read()).toStrictEqual(g)
+  expect(write).not.toHaveBeenCalled()
+  expect(milestone).not.toHaveBeenCalled()
+})
+
+it('keeps an eligible unsaved test on system back, including after shelf errors and editing',async()=>{
+  const g=lighted()
+  const {tap,menu,read,find}=open(g)
+  await tap(...hand,'1',...test,enter)
+  expect(menu.textContent).toContain('My test copy')
+  await tap('Skip',fuel,fuel)
+  expect(menu.textContent).toContain('Shelf full. Only one can fits.')
+  await tap('Back one')
+  expect(menu.textContent).toContain('Shelf full · 1 can')
+  await tap('Back one')
+  expect(menu.textContent).toContain('Shelf empty')
+  await tap('Edit copy','3','Fetch','Cancel',guide)
+  expect(menu.textContent).toContain('2 ≥ 1 → Watch')
+  await tap('Edit copy','2','Try copy','Fog',guide,fuel,fuel,guide)
+  expect(find('Apply')).toBeUndefined()
+  visit.back()
+  expect(find('Apply').disabled).toBe(false)
+  expect(read()).toStrictEqual(g)
+  await tap('Apply')
+  expect(read().river.routine).toEqual(simple)
+})
+
+it('keeps a Take over draft separate from the saved copy and never qualifies it by practice',async()=>{
+  const g=lighted()
+  Object.assign(g.river,{routine:own,previous:simple})
+  const {tap,menu,read,find}=open(g)
+  await tap('Busy Night','Replay Pip','2','Take over','Night 1','Watch','Watch','Fetch','Watch',enter)
+  expect(menu.textContent).toContain('Saved rule copy · Shadow first → Watch · Below 3')
+  await tap('Skip','Edit copy','1','Try copy',guide,guide,fuel,guide)
+  expect(menu.textContent).toContain('Everyone home!')
+  await tap('Back to night','Back to my rule')
+  expect(find('Apply').disabled).toBe(true)
+  expect(menu.querySelector('.nights [aria-pressed=true]').textContent).toBe('4')
+  expect(menu.querySelector('.dock-tools .bar [aria-pressed=true]').textContent).toBe('2')
+  await tap(...test,enter,'Skip','Retry trip','Back to night')
+  expect(find('Apply').disabled).toBe(true)
+  expect(read()).toStrictEqual(g)
+})
+
+it('points to an unused can instead of changing the winning late-shadow rule',async()=>{
+  const {tap,menu,find,speak}=open(lighted())
+  await tap(...hand.slice(0,-1),enter,'Skip','Late shadow',fuel,fuel,guide,fuel,'Hear clue')
+  expect(menu.textContent).toContain('Boat home · 1 waiting')
+  expect(menu.textContent).toContain('One can is left on the shelf')
+  expect(speak).toHaveBeenCalledWith(expect.stringContaining('Try guiding someone'))
+  expect(find('Back one').className).toBe('gold')
+  expect(find('Edit copy').className).not.toBe('gold')
+  await tap('Turn 4')
+  expect(find('Back one').className).not.toBe('gold')
+  expect(find('Back to trip').className).toBe('gold')
+  await tap('Back to trip','Retry trip')
+  expect(menu.querySelector('.branches').textContent).toContain('Before · 3 · Watch · 2 cans used')
+  await tap(fuel,fuel,guide,fuel,'Back one',guide)
+  expect(menu.textContent).toContain('Everyone home!')
 })

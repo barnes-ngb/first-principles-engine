@@ -146,6 +146,34 @@ dialog .brand{justify-content:center;margin:6px auto 20px}small{display:block;ma
 @keyframes wag{to{transform:translateY(-4px) rotate(6deg)}}
 @keyframes flow{to{stroke-dashoffset:-34}}
 .outing .night-head h2{margin:4px auto}
+.trip .forecast>*{display:grid;justify-items:center;gap:1px;font-size:14px;padding:4px 1px;box-shadow:none}
+.trip .forecast [aria-pressed=true]{border-color:#ffe78c}
+.trip .hand svg{width:32px;height:32px}
+.trip .routes button{flex:1;padding:4px}
+.trip .dock-caption{font-family:inherit}
+.trip .dock-tools .pip-state{display:block;margin:4px auto 8px}
+.trip .dock-tools .branches{font-size:14px}
+.trip .step{padding:5px}
+@media(prefers-reduced-motion:no-preference){
+ .hello{transform-origin:7px -8px;animation:wave-hand .56s alternate infinite ease-in-out}
+ .carry{animation:carry .68s both ease-in}
+ .refill{animation:refill .55s .56s both}
+ .crossing{animation:crossing .85s ease-out both}
+ .welcome{animation:refill .5s .65s both}
+ @keyframes crossing{from{transform:translate(var(--dx),var(--dy))}60%{transform:translate(0,-8px)}}
+ @keyframes wave-hand{to{transform:rotate(-38deg)}}
+ @keyframes carry{25%{transform:translateY(-8px)}90%,100%{transform:translate(-73px,-32px)}100%{opacity:0}}
+ @keyframes refill{from{opacity:0}}
+}
+@media(prefers-reduced-motion:reduce){
+ .trip .carry{display:none}
+ .trip :is(.flow,.wag,.step){animation:none}
+}
+@media(max-width:735px){
+ .trip .forecast>*{font-size:12px}
+ .outing .trip .forecast button{padding:4px 1px}
+ .trip .hand button{flex-direction:column;font-size:16px}
+}
 .dock-layout{display:grid;grid-template-columns:1.16fr 1fr;gap:12px;align-items:center;margin:12px auto}
 .dock-scene,.dock-tools{min-width:0;background:#0e202f;border-radius:16px;padding:10px}
 .dock-tools{background:#1c3842}
