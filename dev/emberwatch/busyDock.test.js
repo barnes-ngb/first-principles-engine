@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { decision, nights } from './busyDock'
-import { crossings, playTurn } from './practiceTrip'
+import { crossings, orders, playTurn } from './practiceTrip'
 import { morning } from './rules'
 import { restore } from './store'
 import { assign, river } from './outing'
@@ -181,6 +181,7 @@ it('keeps the reader usable with the writer off',async()=>{
   Object.assign(g.river,{routine:own,previous:simple})
   const {tap,find,read}=open(g,false)
   expect(find('Busy Night')).toBeUndefined()
+  expect(find('Make a crossing')).toBeUndefined()
   await tap('Gather')
   expect(read().river).toMatchObject({routine:own,previous:simple})
 })
@@ -294,4 +295,218 @@ it('points to an unused can instead of changing the winning late-shadow rule',as
   expect(menu.querySelector('.branches').textContent).toContain('Before · 3 · Watch · 2 cans used')
   await tap(fuel,fuel,guide,fuel,'Back one',guide)
   expect(menu.textContent).toContain('Everyone home!')
+})
+
+const make='Make a crossing', startTrip='Try crossing', pass='Pass the puzzle'
+const fogFirst=['Card 1 Shadow','Card 2 Fog']
+const program=['Teach Pip','2','If fog Fetch','If shadow Watch','Try copy']
+const solve=[fuel,guide,fuel,guide]
+
+it('lets both travelers cross every distinct order and keeps the old threshold behavior when fog is off',()=>{
+  const forecasts=['GS..','G.S.','G..S','SG..','.GS.','.G.S','S.G.','.SG.','..GS','S..G','.S.G','..SG']
+  expect([...orders].sort()).toStrictEqual(forecasts.sort())
+  function wins(sky,rule,moves){
+    let state
+    for(let i=0;i<4;i++){
+      state=playTurn(state,sky[i],rule,moves[i]===fuel,2)
+      if(state.blocked||state.pip.miss)return false
+    }
+    return state.moves===4&&state.guided===2
+  }
+  const moves=Array.from({length:16},(_,mask)=>[0,1,2,3].map(i=>mask&(1<<i)?fuel:guide))
+  const rule={below:2,shadow:'watch',fog:'fetch'}
+  for(const sky of forecasts){
+    expect(moves.some(hand=>wins(sky,rule,hand)),sky).toBe(true)
+    const withoutFog=[1,2,3].some(below=>['watch','fetch',''].some(shadow=>
+      moves.some(hand=>wins(sky,{below,shadow},hand))))
+    expect(withoutFog,sky).toBe(sky!=='GS..')
+    for(const hand of moves)expect(wins(sky,own,hand)).toBe(wins(sky,{...own,fog:''},hand))
+  }
+  expect(wins('GS..',rule,solve)).toBe(true)
+  expect(wins('GS..',{...rule,fog:''},solve)).toBe(false)
+  expect(wins('.SG.',rule,solve)).toBe(false)
+  expect(wins('.SG.',rule,[fuel,guide,guide,fuel])).toBe(true)
+  expect(decision(0,'G',{...rule,fog:'watch'})).toMatchObject({branch:'fog',action:'watch',miss:'Lamp went out'})
+  expect(decision(0,'G',rule,'watch')).toMatchObject({branch:'hand',action:'watch'})
+})
+
+it('swaps by touch, explains the failed shadow turn, and compares only matching crossings',async()=>{
+  const g=lighted()
+  const {tap,menu,find,speak,read,write}=open(g)
+  await tap(make,'Shuffle')
+  expect(Boolean(find('Card 1 Shadow')&&find('Card 2 Fog'))).toBe(false)
+  await tap('Fog trip',...fogFirst,'Show me','Hear clue','My turn')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('one can'))
+  expect(find('Card 1 Fog')).toBeTruthy()
+  expect(menu.querySelector('.program').textContent).toContain('Fog · Off')
+  await tap(startTrip,fuel,guide,'Hear clue')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('gets foggy'))
+  expect(menu.textContent).toContain('Lamp went out')
+  await tap('Turn 1','Hear clue')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('0 fuel left'))
+  expect(menu.textContent).toContain('2 − 2 = 0')
+  expect(find('Undo last move')).toBeUndefined()
+  await tap('Turn 2','Back to trip',...program,guide,'Hear clue')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('Pip needs a can'))
+  expect(menu.textContent).toContain('Boat 0 / 4')
+  expect(find('Undo last move')).toBeUndefined()
+  await tap('Try again',fuel)
+  expect(menu.querySelector('.chosen').textContent).toContain('Fog')
+  expect(menu.textContent).toContain('Fog first → Fetch')
+  expect(menu.textContent).toContain('Used 1 can · 2 + 2 − 2 = 2')
+  await tap('Undo last move',...solve)
+  expect(menu.querySelector('.branches').textContent).toContain('Lamp went out')
+  expect(menu.querySelector('.branches').textContent).toContain('Everyone home!')
+  expect(menu.querySelectorAll('.welcome')).toHaveLength(2)
+  await tap('Edit weather','Card 1 Fog','Card 3 Clear',startTrip,fuel,guide,fuel)
+  expect(menu.textContent).toContain('Shelf full. Only one can fits.')
+  expect(menu.querySelector('.branches')).toBeNull()
+  await tap('Try again',guide,fuel)
+  expect(menu.textContent).toContain('Everyone home!')
+  await tap('Retry trip','Teach Pip','If fog Off','If shadow Fetch','Try copy',fuel,guide,'Hear clue')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('must watch'))
+  expect(menu.textContent).toContain('Shadow slipped past')
+  expect(menu.querySelector('.program').textContent).toContain('Fog · Off')
+  expect(read()).toStrictEqual(g)
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('passes just the weather, returns to the exact design and clears on exit without touching an active job',async()=>{
+  vi.useFakeTimers()
+  const g=lighted()
+  Object.assign(g.river,{routine:own,previous:simple,tried:1})
+  assign(g.river,'wood',{repeat:true,target:3})
+  const {tap,menu,find,write,milestone,read}=open(g)
+  await tap(make,...fogFirst,...program,...solve,'Retry trip',...solve)
+  const solution=menu.textContent
+  await tap(pass)
+  expect(menu.textContent).toContain('Fog next')
+  expect(menu.textContent).toContain('Fog · Off')
+  expect(menu.textContent).toContain('Shadow · Off')
+  expect(menu.querySelector('.branches')).toBeNull()
+  expect(menu.querySelector('.forecast button')).toBeNull()
+  expect(find('Edit weather')).toBeUndefined()
+  expect(find('Apply')).toBeUndefined()
+  await tap('Teach Pip','3','If shadow Fetch','Try copy',fuel,'Back to my crossing')
+  expect(menu.textContent).toBe(solution)
+  await tap(pass,...program,...solve)
+  await vi.advanceTimersByTimeAsync(9000)
+  visit.back()
+  expect(menu.textContent).toBe(solution)
+  expect(read()).toStrictEqual(g)
+  expect(write).not.toHaveBeenCalled()
+  expect(milestone).not.toHaveBeenCalled()
+  await tap('Back to dock',make)
+  expect(find('Card 1 Shadow')).toBeTruthy()
+  expect(menu.textContent).toContain('Fog · Off')
+  expect(menu.textContent).toContain('Below 3')
+  await tap('Back to dock')
+  await vi.advanceTimersByTimeAsync(2700)
+  expect(read().wood).toBe(1)
+  expect(read().river.routine).toStrictEqual(own)
+})
+
+it('returns from making a copy to the finished trip and keeps Apply bound to the original dock test',async()=>{
+  const g=lighted()
+  const {menu,tap,find,write,read}=open(g)
+  await tap(...hand,'1',...test,enter,'Skip','Fog','Edit copy','2','Try copy',guide,fuel,fuel,guide)
+  const trip=menu.textContent
+  await tap(make,...fogFirst,...program,...solve)
+  expect(find('Apply')).toBeUndefined()
+  await tap('Back to travelers')
+  expect(menu.textContent).toBe(trip)
+  await tap('Back to night')
+  expect(find('Apply').disabled).toBe(false)
+  expect(write).not.toHaveBeenCalled()
+  write.mockReturnValueOnce(false)
+  await tap('Apply')
+  expect(find(make)).toBeUndefined()
+  expect(read()).toStrictEqual(g)
+  await tap('Retry')
+  expect(read().river.routine).toStrictEqual(simple)
+  expect(()=>restore({...g,river:{...g.river,routine:{...simple,fog:'watch'}}})).toThrow()
+})
+
+it('never unlocks a failed test by winning the guest puzzle',async()=>{
+  const {tap,find,write}=open(lighted())
+  await tap(...hand,...test,enter,'Skip','Fog','Edit copy','2','Try copy',guide,fuel,fuel,guide,make,...fogFirst,pass,...program,...solve)
+  await tap('Back to my crossing','Back to travelers','Back to night')
+  expect(find('Apply').disabled).toBe(true)
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('distinguishes a failed ride from a failed guide, even while inspecting the turn',async()=>{
+  const {tap,menu}=open(lighted())
+  await tap(make,'Card 1 Shadow','Card 3 Clear','Card 2 Fog','Card 4 Clear',
+    'Teach Pip','1','If shadow Watch','If fog Off','Try copy',guide,guide,'Ride along')
+  const trace=()=>menu.querySelector('.dock-trace').textContent
+  expect(trace()).toContain('Turn 3 · Ride along')
+  expect(trace()).toContain('Lamp went out')
+  await tap('Turn 2')
+  expect(trace()).toContain('Turn 2 · Guide')
+  await tap('Turn 3')
+  expect(trace()).toContain('Turn 3 · Ride along')
+  await tap('Back to trip','Undo last move')
+  expect(menu.querySelector('.moves').getAttribute('aria-label')).toBe('Guide someone, Guide someone, Ride along. 0 cans used')
+  expect(menu.querySelector('.branches').textContent).toContain('Lamp went out')
+})
+
+it('keeps the last failed attempt when one hand move changes, counting cans used, not brought',async()=>{
+  const {tap,menu}=open(lighted())
+  await tap(make,startTrip,guide,fuel,fuel,fuel,'Undo last move',guide)
+  const boxes=menu.querySelectorAll('.branches>span')
+  expect(boxes[0].textContent).toContain('1 waiting')
+  expect(boxes[1].textContent).toContain('Everyone home!')
+  expect([...boxes].map(b=>b.querySelector('.moves').getAttribute('aria-label'))).toEqual([
+    'Guide someone, Bring fuel, Bring fuel, Bring fuel. 2 cans used',
+    'Guide someone, Bring fuel, Bring fuel, Guide someone. 2 cans used',
+  ])
+  expect(menu.querySelectorAll('.moves svg')).toHaveLength(8)
+})
+
+it('backs out of maker examples and edits, restores a single rearrangement and preserves guest Back',async()=>{
+  const {tap,menu,find,write}=open(lighted())
+  await tap(make)
+  expect(find('Undo cards').disabled).toBe(true)
+  await tap(...fogFirst,'Undo cards')
+  expect(find('Card 1 Shadow')).toBeTruthy()
+  await tap(...fogFirst,'Fog trip','Undo cards','Shuffle','Undo cards')
+  expect(find('Card 1 Fog')).toBeTruthy()
+  expect(find('Undo cards').disabled).toBe(true)
+  const design=menu.textContent
+  await tap('Show me')
+  visit.back()
+  expect(menu.textContent).toBe(design)
+  await tap('Teach Pip','If fog Watch')
+  visit.back()
+  expect(menu.textContent).toBe(design)
+  await tap(...program,fuel)
+  const underway=menu.textContent
+  await tap('Teach Pip','If fog Off')
+  visit.back()
+  expect(menu.textContent).toBe(underway)
+  await tap(pass,'Teach Pip')
+  visit.back()
+  expect(menu.textContent).toBe(underway)
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('uses the action Pip took in fog for the visible and spoken fuel clue',async()=>{
+  const {tap,menu,speak}=open(lighted())
+  await tap(make,'Card 1 Shadow','Card 4 Clear','Card 2 Fog','Card 3 Clear',
+    'Teach Pip','1','If fog Off','If shadow Watch','Try copy',guide,guide,fuel,fuel,'Hear clue')
+  expect(menu.textContent).toContain('Lamp went out')
+  expect(menu.textContent).toContain('Pip fetched in fog. Could he fetch sooner?')
+  expect(speak).toHaveBeenLastCalledWith('Pip fetched in fog. Could he fetch sooner?')
+  await tap('Turn 3')
+  expect(menu.querySelector('.dock-trace').textContent).toContain('0 < 1 → Fetch')
+})
+
+it('keeps a completed win on undo, then uses the most recent completed trip on the next undo',async()=>{
+  const {tap,menu}=open(lighted())
+  await tap(make,...fogFirst,...program,...solve,'Undo last move',fuel)
+  const outcomes=()=>[...menu.querySelectorAll('.outcome')].map(el=>el.textContent)
+  expect(outcomes()).toEqual(['Everyone home!','Boat home · 1 waiting'])
+  await tap('Undo last move',guide)
+  expect(outcomes()).toEqual(['Boat home · 1 waiting','Everyone home!'])
 })

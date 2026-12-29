@@ -12,7 +12,7 @@ function describe(rule){
 }
 const same=(a,b)=>a?.below===b.below && a.shadow===b.shadow && a.night===b.night
 
-export function busyDock({screen,menu,button,bar,add,read,change,home,back,draw,speak,status}){
+export function busyDock({screen,menu,button,bar,add,read,change,home,back,draw,speak,status},make=false){
   let rule={...(read().river.routine??example)}
   let index=(rule.night??1)-1, turns=[], teaching=false, pause=false
   let played=Boolean(read().river.routine), idea=Boolean(rule.shadow), picking=false
@@ -107,10 +107,14 @@ export function busyDock({screen,menu,button,bar,add,read,change,home,back,draw,
       else if(rule.shadow)tile(panel,'Otherwise…','pip-state')
     }
   }
-  function exit(){trip=null;draw()}
-  return {show,back:()=>trip?exit():back()}
+  const tools={screen,menu,button,add,line,tile,draw,speak}
+  if(make)trip=practiceTrip(tools,{
+    maker:true,exit:back,backLabel:'Back to dock',
+    original:read().river.routine??{below:2,shadow:'watch'},
+  })
+  return {show,back:()=>trip?trip.back():back()}
   function show(){
-    if(trip)return trip()
+    if(trip)return trip.show()
     const {routine,previous}=read().river
     const sky=nights[index], n=turns.length, done=n===4
     const last=turns.at(-1), fuel=last?.fuel??2
@@ -168,8 +172,8 @@ export function busyDock({screen,menu,button,bar,add,read,change,home,back,draw,
     if(done){
       const invite=button(line(left),'Help them cross',()=>{
         const draft=teaching&&won
-        trip=practiceTrip({screen,menu,button,add,line,tile,draw,speak,
-          exit,
+        trip=practiceTrip(tools,{
+          exit:()=>{trip=null;draw()},backLabel:'Back to night',
           source:draft?'My test':routine?'Saved rule':'Demo',
           original:draft?rule:routine??{below:3,shadow:'watch'}})
         draw()
