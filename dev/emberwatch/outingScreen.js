@@ -306,7 +306,7 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
   }
   function draw(){
     if(stopped||blocked())return
-    if(night){night();return}
+    if(night){night.show();return}
     if(teacher){lesson();return}
     const g=read(), q=g.river??river()
     const working=g.river&&pipReady(g)
@@ -390,5 +390,5 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
     notice=''
     draw()
   }
-  return {stop,back(){if(busy)return;if(teacher||night)toRiver();else home()}}
+  return {stop,back(){if(busy)return;if(night)night.back();else if(teacher)toRiver();else home()}}
 }
