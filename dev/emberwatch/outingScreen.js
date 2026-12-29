@@ -314,10 +314,14 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
     const next=rescued(q)?'map':'guide'
     const head=screen(q.dock?'The lighted dock':q.route?'Second landing':rescued(q)?'The courier’s map':'The Lost Courier')
     button(head,'← Village',home)
-    if(busyNight&&q.dock)button(head,'⛵ Pip’s Busy Night',()=>{
-      night=busyDock({screen,menu,button,bar,add,read,change,home,draw,speak,status:()=>saved,back:toRiver})
-      draw()
-    },true)
+    if(busyNight&&q.dock){
+      const openDock=make=>{
+        night=busyDock({screen,menu,button,bar,add,read,change,home,draw,speak,status:()=>saved,back:toRiver},make)
+        draw()
+      }
+      button(head,'⛵ Pip’s Busy Night',()=>openDock(false),true)
+      button(head,'Make a crossing',()=>openDock(true),true)
+    }
     const available=5-g.taken.toString(2).replaceAll('0','').length
     const clues={
       wood:q.bridge?'Crossing repaired. Guide the courier or build a watch post.':

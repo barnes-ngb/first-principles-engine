@@ -220,6 +220,42 @@ dialog .brand{justify-content:center;margin:6px auto 20px}small{display:block;ma
  @keyframes repel{from{transform:translate(45px,10px)}}
 }
 @media(prefers-reduced-motion:reduce){.inlet .wag,.inlet .flow{animation:none}}
+.maker .weather-card{gap:3px;padding:8px 1px;border:2px solid #729190;box-shadow:0 3px #061923}
+.maker .weather-card svg{width:34px;height:34px}
+.maker .mist{background:linear-gradient(#325571,#1c384c)}
+.maker .shade{background:linear-gradient(#543a65,#332944)}
+.maker .clear{background:linear-gradient(#29556b,#123845)}
+.maker .weather-card[aria-pressed=true]{background:#ffe293;color:#39230f;border-color:#fff8d2;box-shadow:0 0 14px #ffc25e70}
+.maker .weather-card[aria-pressed=true] svg{background:#273653;border-radius:8px}
+.maker .program{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:6px auto}
+.maker .program span,.maker .condition span{display:flex;align-items:center;justify-content:center;gap:5px}
+.maker .program span{border-radius:9px;padding:4px;border:2px solid #46626b;color:#c1f6e6}
+.maker .program .chosen{border-color:#fbc85c;color:#ffe69b}
+.maker .condition{padding:6px 2px;background:#102931;border-radius:10px}
+.maker .condition span{min-width:110px}
+.maker .bar button{min-width:48px}
+.maker .branches>span{line-height:1.3;color:#ffe7a1;padding:5px 2px}
+.maker .branches span span{display:block;background:none;padding:0;border:0;color:#fff7df}
+.maker .branches span .outcome{color:#a0e7d1}
+.maker .branches span .moves{display:flex;align-items:center;justify-content:center;gap:2px;min-height:23px}
+.maker .moves svg{width:21px;height:21px}
+.maker .moves svg:last-of-type{margin-right:4px}
+@media(max-width:440px){.maker .branches span .moves{flex-wrap:wrap}}
+.maker .dock-trace .step{animation:none}
+.maker .forecast button[aria-pressed=true]:not(.weather-card){background:#594433;color:#ffe69b}
+@media(max-width:735px){
+ .maker .dock-scene,.maker .dock-tools{padding:6px}
+ .maker .dock-scene .inlet{max-height:18dvh}
+ .maker .hand button{flex-direction:row;gap:4px}
+ .maker .program span{padding:2px}
+ .maker .forecast>*{font-size:14px}
+ .maker .dock-caption{padding:3px 0}
+}
+@media(max-width:440px){
+ .maker .condition span{width:100%}
+ .maker .hand button{flex-direction:column}
+ .maker .forecast>*{font-size:12px}
+}
 </style>
 <main>
  <header>

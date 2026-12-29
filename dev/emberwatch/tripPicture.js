@@ -12,7 +12,9 @@ const can=`<path stroke="#4c2638" stroke-width="2" fill="#ffab31" d="M-10 0v-20h
   <path fill="#fff892" d="m0-17 5 9-5 5-5-5Z"/>`
 export const waiting=`<svg style="width:69px;height:27px" aria-hidden="true" viewBox="0 0 81 32">${coats.map((_,i)=>
   `<g transform="translate(${11+27*i} 31)">${traveler(i,true)}</g>`).join('')}</svg>`
-export const portrait=bring=>`<svg aria-hidden="true" viewBox="-16 -31 32 32">${bring?can:traveler(0,true)}</svg>`
+const boat=`<path fill="#ffda70" d="M-2-30v19h-12zM1-27v16h11z"/>
+  <path fill="#ff8563" d="M-16-9h32L10-2h-20z"/><path stroke="#9aece0" stroke-width="2" d="M-13 0h26"/>`
+export const portrait=(bring,ride=false)=>`<svg aria-hidden="true" viewBox="-16 -31 32 32">${bring?can:ride?boat:traveler(0,true)}</svg>`
 
 function cottage(i,lit,newly){
   return `<g transform="translate(${303+i*38} 63)">
