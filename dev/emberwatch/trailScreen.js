@@ -1,16 +1,23 @@
 import {woods,starCount,explore,startTrail,cols,rows,path} from './trail.js'
+import {bank,bankLabel,barriers,land} from './trailBank.js'
+import {meadow} from './trailMeadow.js'
+import {workshop} from './trailWorkshop.js'
 import {forest,hero,x,y} from './trailArt.js'
 
 // The river owns the dialog and the save barrier. Only the current walk is
 // transient. Every milestone goes through the village's original operation id.
 export function openTrail({screen,menu,button,bar,add,read,change,home,draw,speak,status,back}){
   let pos=woods.home, info='', timer, busy=false, map=false
+  let riverside=false
+  const shop=workshop({save,draw})
   const state=()=>read().trail??startTrail()
   function stop(){
     clearTimeout(timer)
     busy=false
   }
-  function go(n){
+  function go(n,bankSide=false){
+    riverside=bankSide
+    shop.reset()
     stop()
     pos=n
     map=false
@@ -27,15 +34,17 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
     },true,()=>{info=message;after?.()})
   }
   function enter(){
+    if(riverside){draw();return}
     const message=explore({...state()},pos)
     if(message)save(t=>explore(t,pos))
     else {if(pos===woods.home)info='Home again!';draw()}
   }
   function move(target,board){
     if(busy||!board.isConnected)return
-    const route=path(pos,target,new Set(woods.rocks))
+    if(shop.draft){shop.pick(target,state().bank,pos);return}
+    const route=path(pos,target,riverside?barriers(state().bank,read().river.bridge):new Set(woods.rocks))
     if(!route){
-      info='Try the grass beside the trees.'
+      info=riverside?'Try the stepping stones up north.':'Try the grass beside the trees.'
       draw()
       return
     }
@@ -53,19 +62,20 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
   function travel(t,row){
     button(row,'Woods',()=>go(woods.home))
     if(t.lookout)button(row,'Lookout',()=>go(woods.lookout))
+    if(t.bank)button(row,'Riverbend',()=>go(land.entrance,true))
     button(row,'Walk instead',()=>{map=false;draw()})
   }
   function show(){
     stop()
     const t=state()
-    const head=screen('Whispering Woods')
+    const head=screen(riverside?'Riverbend':'Whispering Woods')
     button(head,'← Village',home)
     button(head,'River',back)
-    button(head,'Fast travel',()=>{map=true;draw()},false,!t.lookout)
+    button(head,'Fast travel',()=>{shop.reset();map=true;draw()},false,!t.lookout)
     const panel=add('div','','trail')
     const board=document.createElement('div')
     board.className='ground'
-    board.innerHTML='<svg aria-hidden="true" viewBox="0 0 400 240" shape-rendering="crispEdges">'+forest(t)+hero(pos)+'</svg>'
+    board.innerHTML='<svg aria-hidden="true" viewBox="0 0 400 240" shape-rendering="crispEdges">'+(riverside?meadow(t.bank,read().river.bridge,shop.draft):forest(t))+hero(pos)+'</svg>'
     panel.append(board)
     const desk=add('div','','trail-tools')
     panel.append(desk)
@@ -75,7 +85,15 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
       return el
     }
     const row=()=>{const r=bar();desk.append(r);return r}
-    const clue=t.beacon?'The lookout shines! Find your way home.':t.stars===7?'Walk to the red lookout in the east.':'Tap a golden spark to walk there.'
+    if(riverside){
+      note('Driftwood '+t.bank.wood+' / 5 · '+status(),'trail-count')
+      if(map)travel(t,row())
+      else{
+        shop.actions({b:t.bank,button,row,note,pos,bridge:read().river.bridge,info})
+        if(!shop.draft&&pos===land.entrance)button(row(),'Walk to woods',()=>go(woods.lookout))
+      }
+    }else{
+    const clue=t.beacon?'From the lookout, follow the river.':t.stars===7?'Walk to the red lookout in the east.':'Tap a golden spark to walk there.'
     note('✦ '+starCount(t)+' / 3   ·   '+status(),'trail-count')
     note(info||clue,'trail-clue').setAttribute('role','status')
     const actions=row()
@@ -86,17 +104,28 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
         t.beacon=true
         return 'A beam sweeps over the water!'
       }),true)
+      if(t.beacon&&pos===woods.lookout)button(actions,'Walk to Riverbend',()=>{
+        if(t.bank)go(land.entrance,true)
+        else save(t=>{
+          t.bank=bank()
+          return 'Riverbend discovered! Tap the pile of logs.'
+        },()=>{riverside=true;pos=land.entrance})
+      },true)
       button(actions,'Hear clue',()=>speak(clue))
+    }
     }
     for(let n=0;n<cols*rows;n++){
       const i=woods.stars.indexOf(n)
-      const label=n===woods.home?'Cottage':n===woods.lookout?'Walk to lookout':
+      const label=riverside?bankLabel(n,t.bank):n===woods.home?'Cottage':n===woods.lookout?'Walk to lookout':
         i>=0?'Spark '+(i+1):woods.rocks.includes(n)?'Tree '+(n+1):'Step '+(n+1)
       const el=button(board,'',()=>move(n,board),false,map)
+      if(!riverside&&n===woods.lookout-cols)el.onclick=e=>{
+        if(board.isConnected&&!map)move(e.offsetY>el.clientHeight/2?woods.lookout:n,board)
+      }
       el.setAttribute('aria-label',label)
       if(pos===n)el.setAttribute('aria-current','location')
     }
     menu.scrollTop=0
   }
-  return {show,stop,back(){if(busy){stop();draw()}else if(map){map=false;draw()}else back()}}
+  return {show,stop,back(){if(busy){stop();draw()}else if(shop.draft){shop.reset();draw()}else if(map){map=false;draw()}else back()}}
 }

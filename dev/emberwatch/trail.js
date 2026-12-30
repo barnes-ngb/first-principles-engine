@@ -6,7 +6,10 @@ export const exact = (obj, keys) => !!obj && typeof obj==='object' && !Array.isA
 export function validTrail(g){
   if(!Object.hasOwn(g,'trail'))return true
   const t=g.trail
-  return g.schema===2 && exact(t,Object.keys(startTrail())) &&
+  const hasBank=t&&Object.hasOwn(t,'bank')
+  const keys=Object.keys(startTrail())
+  if(hasBank)keys.push('bank')
+  return g.schema===2 && exact(t,keys) && (!hasBank || (t.beacon && !!g.river)) &&
     typeof t.lookout==='boolean' && typeof t.beacon==='boolean' &&
     Number.isInteger(t.stars) && t.stars>=0 && t.stars<=7 &&
     (!t.beacon || (t.lookout && t.stars===7))
@@ -40,7 +43,9 @@ export const starCount=t=>woods.stars.filter((_,i)=>t.stars&(1<<i)).length
 export function trailSummary(t,detailed){
   const spots=woods.stars.map((_,i)=>t.stars&(1<<i)?['west','south','east'][i]:'').filter(Boolean)
   return ['Woods · '+starCount(t)+'/3 sparks',detailed&&spots.join(', '),
-    t.beacon?'Lookout lit':t.lookout?'Lookout found':'Lookout hidden'].filter(Boolean).join(' · ')
+    t.beacon?'Lookout lit':t.lookout?'Lookout found':'Lookout hidden',
+    t.bank&&'Riverbend · '+t.bank.wood+' driftwood',
+    detailed&&t.bank&&Array.from(t.bank.lots,(v,i)=>v==='.'?'':v+(i+1)).filter(Boolean).join(' ')].filter(Boolean).join(' · ')
 }
 export function explore(t,n){
   const i=woods.stars.indexOf(n)
