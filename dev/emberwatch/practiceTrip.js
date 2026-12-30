@@ -1,6 +1,8 @@
 import { actions, cost, decision, names, nights } from './dockRules.js'
 import { weatherIcon } from './nightPicture.js'
 import { portrait, tripPicture } from './tripPicture.js'
+import { welcomeFeast } from './welcomeFeast.js'
+import { arrival } from './feastPicture.js'
 
 export const crossings=[
   {name:'Early shadows',sky:nights[0],goal:3},
@@ -206,6 +208,12 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
     button(head,backLabel,exit)
     head.append(menu.querySelector('h2'))
     button(head,'Hear clue',()=>speak(clue))
+    const home=mode==='play'&&!edit&&!reviewing&&state.moves===4&&!waiting
+    const feast=button(head,home?'Welcome them':'Welcome Feast',()=>{
+      child=welcomeFeast(tools,()=>{child=null;draw()},'Back to crossing')
+      draw()
+    },home)
+    if(home)feast.insertAdjacentHTML('afterbegin',arrival)
     const layout=add('div','','dock-layout trip'+(maker?' maker':''))
     const left=line(layout,'dock-scene')
     const panel=line(layout,'dock-tools')

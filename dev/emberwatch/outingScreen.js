@@ -315,12 +315,13 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
     const head=screen(q.dock?'The lighted dock':q.route?'Second landing':rescued(q)?'The courier’s map':'The Lost Courier')
     button(head,'← Village',home)
     if(busyNight&&q.dock){
-      const openDock=make=>{
-        night=busyDock({screen,menu,button,bar,add,read,change,home,draw,speak,status:()=>saved,back:toRiver},make)
+      const openDock=entry=>{
+        night=busyDock({screen,menu,button,bar,add,read,change,home,draw,speak,status:()=>saved,back:toRiver},entry)
         draw()
       }
-      button(head,'⛵ Pip’s Busy Night',()=>openDock(false),true)
-      button(head,'Make a crossing',()=>openDock(true),true)
+      button(head,'⛵ Pip’s Busy Night',()=>openDock('night'),true)
+      button(head,'Make a crossing',()=>openDock('maker'),true)
+      button(head,'Welcome Feast',()=>openDock('feast'),true)
     }
     const available=5-g.taken.toString(2).replaceAll('0','').length
     const clues={
