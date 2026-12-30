@@ -131,6 +131,11 @@ dialog .brand{justify-content:center;margin:6px auto 20px}small{display:block;ma
 .outing .bar{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;margin:6px auto}
 .outing button{margin:0;width:auto;min-height:48px;padding:8px 14px}
 .outing .bar b{color:#ffdc86}
+@media(min-width:736px) and (max-height:620px){
+ .outing:has(>.pack-tools) .land{max-height:26dvh}
+ .outing:has(>.pack-tools) .bar{margin:4px auto;gap:6px}
+ .outing:has(>.pack-tools) button{padding-inline:10px}
+}
 .outing .result,.outing .pip-state{color:#ffdf8e;margin:6px auto}
 .outing .pip-state{color:#a0e7d1}
 .outing .step{padding:7px 12px;background:#27424e;border-radius:9px;animation:lit .55s}

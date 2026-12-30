@@ -2,6 +2,7 @@
 // Art, touch routes and encounter timing from prototypes/first-night.
 import { colors, hood, imp } from './valleySprites.js'
 import { openRiver } from './outingScreen.js'
+import { nextMove } from './pipMove.js'
 import { finishStock } from './outing.js'
 import template from './valley.html?raw'
 import { plantings } from './gardens.js'
@@ -227,15 +228,19 @@ function invitation(){
  if(!outing||trial||g.phase==='night'||menu.open||expedition||conflict)return
  clearMove()
  const dock=busyNight && g.river?.dock
+ const move=trails&&nextMove(g,true)
+ const island=trails && g.trail?.isle
  panel(dock?'The lighted dock':'The Lost Courier',trails?
-  'Explore the woods and build by the river, or follow Pip’s story. Discoveries save to your account. The village clock waits here.':dock?
+  (move?.clue??'Explore the woods or follow Pip’s story.')+' Discoveries save to your account. Time pauses here.':dock?
   'A boat needs your light! Play Pip’s Busy Night or explore the river. Save big discoveries to your account as you go?':'Follow Pip’s letters to the river. Pip works only at the river. Your village clock waits here. Save big discoveries to your account as you go?',[
-  ['Follow Pip & save',()=>start(false),'gold'],
-  ...(trails?[[world.trail?'Explore & save':'Explore the woods & save',()=>start(true),'gold']]:[]),
-  ['Later',closePanel]
+  ...(island?[['Visit Twinlight',()=>start(true,true),move?.island?'gold':'']]:[]),
+  ['Follow Pip & save',()=>start(false),move?.island||move?.explore||move?.home?'':'gold'],
+  ...(trails?[[world.trail?'Explore & save':'Explore the woods & save',()=>start(true),move?.explore?'gold':'']]:[]),
+  ...(move&&trails?[['Hear clue',()=>speak(move.clue)]]:[]),
+  [move?.home?'Back to village':'Later',closePanel,move?.home?'gold':'']
  ])
- function start(explore){
-   expedition=openRiver({menu,visit,speak,leave,busyNight,trails,explore,close:()=>{expedition=null;closePanel();swap(world)},
+ function start(explore,atIsland=false){
+   expedition=openRiver({menu,visit,speak,leave,busyNight,trails,explore,atIsland,close:()=>{expedition=null;closePanel();swap(world)},
     read:()=>world,write:next=>{if(!checkpoint(next))return false;g=world=next;return true},
     blocked:()=>stopped||conflict})
  }
@@ -313,7 +318,7 @@ function repair(){
   return
  }
  if(g.phase==='night'&&g.clock>=9){say('It slipped past! Tap the creature.');return}
- if(!g.damage&&g.wood<g.price){say(g.phase==='dawn'?'Choose New day for fresh logs.':'Gather '+(g.price-g.wood)+' more '+(g.price-g.wood===1?'log.':'logs.'));return}
+ if(!g.damage&&g.wood<g.price){say(g.phase==='dawn'?'Choose New day for fresh logs.':gateNeedsDay()?'Start night, then choose New day for logs.':'Gather '+(g.price-g.wood)+' more '+(g.price-g.wood===1?'log.':'logs.'));return}
  g.invested=g.damage?0:g.price;g.wood-=g.invested;
  g.gate=true;g.lit=true;g.damage=false;burst(219,161,'#ffdf63');
  say('Gate ready!');saveAction()
@@ -423,7 +428,27 @@ function tick(dt){
  }
  if(floor(old)!==floor(g.clock)){refresh();if(!trial)checkpoint()}
 }
+function gateNeedsDay(){
+ return trails&&!trial&&!g.gate&&!g.damage&&g.taken===31&&g.wood<g.price
+}
 function task(){
+ const original=villageTask()
+ if(!trails||trial||g.phase==='night'||g.damage||atBridge()||atMailbox()&&!g.garden)return original
+ const move=nextMove(g,true)
+ // Keep the bell result and the next action together at dawn.
+ if(g.phase==='dawn'){
+  if(!move?.home&&!gateNeedsDay())return original
+  if(g.activeBell||atMailbox())return [original[0],original[1]+' Choose New day for logs.']
+  return ['New day brings logs',g.seen?'Choose New day for fresh logs.':'Tap the tower to investigate, or choose New day for fresh logs.']
+ }
+ if(gateNeedsDay())return ['Start night for logs','The shore is empty. Start night, then choose New day for fresh logs.']
+ // Follow Pip still offers river jobs while the village points to the gate.
+ if(!move||!g.gate)return original
+ const clue=move.island||move.explore?'Tap Follow Pip. '+move.clue:move.clue
+ const bag=g.seen&&!g.courier?' Or tap Bell to check the bag.':''
+ return [move.title,clue+bag]
+}
+function villageTask(){
  if(atBridge())return ['A letter on the bridge!', 'Tap the matching sign to bring home a mailbox.']
  if(atMailbox()&&!g.garden&&!g.damage)return ['Seeds in the mail!', 'Tap the mailbox to plant flowers, or keep exploring.']
  if(atMailbox()&&g.phase==='dawn'&&trace(g).revealed&&!g.damage)return ['That familiar bag!', 'Your mailbox is already home.']
