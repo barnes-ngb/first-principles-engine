@@ -33,15 +33,17 @@ export function shore({t,pos,note,row,button,save,info,leave,speak}){
   const post=posts.find(p=>p.n===pos)
   const lens=posts.find(p=>p.lens===pos)
   const r=row()
-  let clue=lit===3?'Both lights shine! The fishing boats are home.':
+  const stockedBoth=posts.every(p=>t.crew.lights.includes(p.id))
+  let clue=lit===3?'Both lights shine! Try Boat Calls to guide the next three boats.':
+    stockedBoth?'Both posts have logs. Fit the matching gems to light them.':
     'The fishers lost their way! Find the gems and bring logs to the red towers.'
   if(pos===quay)button(r,'Sail back',leave)
   if(pos===logs){
-    clue='Carry a log to either tower, or teach a delivery.'
+    if(!stockedBoth)clue='Carry a log to an empty tower, or teach a delivery.'
     button(r,'Take beach log',()=>save(t=>{
       t.bank.wood++
-      return 'Log packed! Walk to a tower.'
-    }),true,t.bank.wood>=5)
+      return stockedBoth?'Log packed for Riverbend!':'Log packed! Walk to an empty tower.'
+    }),!stockedBoth,t.bank.wood>=5)
   }
   if(lens&&!(glass&lens.bit)){
     clue='This lens fits the '+title(lens.id)+'.'
