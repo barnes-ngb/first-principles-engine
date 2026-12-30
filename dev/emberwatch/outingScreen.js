@@ -1,10 +1,11 @@
+import { openTrail } from './trailScreen.js'
 import { morning } from './rules.js'
 import { assign, crossings, defaults, distance, finished, finishStock, gather, guide, lights, navigate,
   lampHint, lamps, riddles, switches, pipReady, project, rescued, rings, river, runPip, shouldRing, signal, takeLog, tried, watch } from './outing.js'
 import { scene } from './riverScene.js'
 import { busyDock } from './busyDock.js'
 
-export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyNight}) {
+export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyNight,trails,explore:walkIn}) {
   let site='wood', notice='', teacher=null, timer, busy=false, stopped=false
   let saved='On this tablet', night=null
   function pausePip(){
@@ -14,6 +15,7 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
   const hidden=()=>{pausePip();if(!document.hidden&&!busy&&!stopped)draw()}
   document.addEventListener('visibilitychange',hidden)
   function stop() {
+    night?.stop?.()
     stopped=true
     pausePip()
     document.removeEventListener('visibilitychange',hidden)
@@ -304,6 +306,10 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
     }
     explore(q)
   }
+  function walk(){
+    night=openTrail({screen,menu,button,bar,add,read,change,home,draw,speak,status:()=>saved,back:toRiver})
+    draw()
+  }
   function draw(){
     if(stopped||blocked())return
     if(night){night.show();return}
@@ -314,6 +320,7 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
     const next=rescued(q)?'map':'guide'
     const head=screen(q.dock?'The lighted dock':q.route?'Second landing':rescued(q)?'The courier’s map':'The Lost Courier')
     button(head,'← Village',home)
+    if(trails)button(head,'Explore woods',walk)
     if(busyNight&&q.dock){
       const openDock=entry=>{
         night=busyDock({screen,menu,button,bar,add,read,change,home,draw,speak,status:()=>saved,back:toRiver},entry)
@@ -389,8 +396,10 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
       },2600)
     }
   }
-  draw()
+  if(trails&&walkIn)walk()
+  else draw()
   function toRiver(){
+    night?.stop?.()
     teacher=night=null
     notice=''
     draw()

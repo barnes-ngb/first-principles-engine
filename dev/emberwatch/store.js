@@ -1,4 +1,8 @@
 import { DAY, NIGHT, morning, marks } from './rules.js'
+import { validIsland } from './trailIsland.js'
+import { validCrew, validBook } from './trailCrew.js'
+import { validBank } from './trailBank.js'
+import { validTrail } from './trail.js'
 import { validRiver } from './outing.js'
 import { validGarden } from './gardens.js'
 
@@ -8,7 +12,9 @@ function requireValid(ok) {
 
 export function restore(source) {
   const g = structuredClone(source)
-  requireValid(g && validGarden(g) && validRiver(g))
+  requireValid(g && validGarden(g) && validRiver(g) && validTrail(g))
+  if (g.trail && Object.hasOwn(g.trail,'bank')) requireValid(validBank(g.trail.bank))
+  requireValid(validCrew(g.trail) && validBook(g.trail) && validIsland(g.trail))
   if (g?.schema === 1) {
     g.schema = 2
     g.ruleRevision ??= 0
@@ -37,7 +43,7 @@ export function restore(source) {
       Number.isFinite(g.chaseAt) && g.chaseAt >= 0 && g.chaseAt < marks[g.activeBell])) &&
     (g.courier === undefined || (g.seen && ['clue','mailbox'].includes(g.courier))) &&
     Object.keys(g).every(k => Object.hasOwn(morning(), k) ||
-      ['activeBell','bell','undoBell','activeShine','shine','undoShine','chaseAt','courier','garden','undoGarden','river'].includes(k)))
+      ['activeBell','bell','undoBell','activeShine','shine','undoShine','chaseAt','courier','garden','undoGarden','river','trail'].includes(k)))
   return g
 }
 
