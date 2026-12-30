@@ -1,4 +1,4 @@
-import { fox } from './riverScene.js'
+import { fox, traveler as courier } from './riverScene.js'
 
 const coats=['#4be0bf','#fd886e','#cd91ff']
 export function traveler(i,wave){
@@ -27,7 +27,7 @@ export function cottage(i,lit,newly){
 }
 
 // Board in order. Only a safe fourth move puts passengers ashore.
-export function tripPicture(goal,state,turn){
+export function tripPicture(goal,state,turn,onDuty=false){
   const {moves,guided,shelf}=state
   const home=moves===4
   const sail=turn&&!turn.miss
@@ -62,6 +62,10 @@ export function tripPicture(goal,state,turn){
     ${at(338,126,`<g transform="scale(-1.25 1.25)"><g class="wag">${fox}</g></g>`)}
     <path fill="#663b42" stroke="#ffb96a" stroke-width="2" d="M362 126v-31h33v31Z"/>
     ${shelf||fetch?at(378,124,`<g class="${fetch?'carry':''}">${can}</g>`):''}
+    ${onDuty?at(77,80,`<g class="wag">${courier(0,0)}
+      ${state.courier?.bring?at(13,0,'<g transform="scale(.75)">'+can+'</g>'):
+        '<path stroke="#ffb554" stroke-width="5" d="M6-10l9-7"/><path fill="#ffd794" d="M12-21h6v6h-6z"/>'}
+    </g>`):''}
     ${people.map((_,i)=>{
       if(i>=guided)return at(16+i*29,80,traveler(i,true))
       const board=x-28+i*28

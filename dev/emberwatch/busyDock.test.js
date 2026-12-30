@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { decision, nights } from './busyDock'
 import { crossings, orders, playTurn } from './practiceTrip'
+import { planCourier } from './courier'
 import { morning } from './rules'
 import { restore } from './store'
 import { assign, river } from './outing'
@@ -303,6 +304,153 @@ const fogFirst=['Card 1 Shadow','Card 2 Fog']
 const program=['Teach Pip','2','If fog Fetch','If shadow Watch','Try copy']
 const solve=[fuel,guide,fuel,guide]
 
+const teachCourier='Teach the Courier'
+const fourSteps=['Step','Step','Step','Step']
+
+it('keeps the worked trip separate, then lets the player break and mend the same example',async()=>{
+  const {tap,menu,find,speak,read,write}=open(lighted())
+  await tap(make,...fogFirst,...program,...solve,'Hear clue')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('next boat'))
+  await tap('Undo last move',teachCourier,'Pip fetches')
+  const draft=menu.innerHTML
+  await tap('Example','Hear clue')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('Shelf empty'))
+  await tap(...fourSteps)
+  expect(menu.textContent).toContain('Everyone home!')
+  await tap('Welcome them','Back to crossing','Edit weather','Card 1 Clear','Card 4 Fog',startTrip,...fourSteps)
+  expect(menu.textContent).toContain('1 waiting')
+  expect(menu.textContent).toContain('One can is left')
+  expect(find(teachCourier).className).toBe('gold')
+  expect(find('Undo last move').className).not.toBe('gold')
+  await tap('Turn 2')
+  expect(menu.querySelector('.crew').textContent).toContain('Bring')
+  await tap('Back to trip',teachCourier,'Blank card')
+  expect(find('Use rule').disabled).toBe(true)
+  await tap('Pip fetches','Hear clue')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringMatching(/^Now choose a job\./))
+  await tap('Pip fetches',fuel,'Hear clue')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringMatching(/^Pick one or both pictures\. Use rule/))
+  await tap('Blank card','Pip fetches')
+  expect(find('Use rule').disabled).toBe(true)
+  await tap(fuel,'Use rule',...fourSteps)
+  expect(menu.querySelector('.branches').textContent).toContain('1 waiting')
+  expect([...menu.querySelectorAll('.crew-rule')].map(el=>el.textContent.trim())).toEqual(['Shelf empty → Bring','Pip fetches → Bring'])
+  expect(menu.textContent).toContain('Everyone home!')
+  await tap('Back to my trip')
+  expect(menu.innerHTML).toBe(draft)
+  await tap('Cancel',guide)
+  expect(menu.textContent).toContain('Everyone home!')
+  expect(write).not.toHaveBeenCalled()
+  expect(read()).toStrictEqual(lighted())
+})
+
+it('reads the shared shelf before Pip fetches, fixes a blocked handoff and keeps each turn’s own card',async()=>{
+  const {tap,menu,find,speak,write,milestone}=open(lighted())
+  await tap(make,teachCourier,'Example',teachCourier,'Shelf empty','Pip fetches','Use rule','By hand',
+    fuel,guide,'Hand back','Step','Hear clue')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('Shelf full'))
+  expect(menu.textContent).toContain('Boat 2 / 4')
+  expect(find('Step')).toBeUndefined()
+  await tap(teachCourier,'Shelf empty','Use rule','Hear clue')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('Pip fetches and Shelf empty'))
+  expect(menu.querySelector('.crew .no').textContent).toContain('Shelf empty')
+  await tap('Step',teachCourier,'Shelf empty','Use rule','Turn 3')
+  expect(menu.querySelector('.crew .no').textContent).toContain('Shelf empty')
+  expect(menu.textContent).toContain('Courier · Guide')
+  await tap('Back to trip','Step')
+  const author=menu.innerHTML
+  await tap(pass)
+  expect(find(teachCourier)).toBeUndefined()
+  expect(find('Hand back')).toBeUndefined()
+  expect(find('Step')).toBeUndefined()
+  expect(menu.querySelector('.crew')).toBeNull()
+  await tap('Back to my crossing')
+  expect(menu.innerHTML).toBe(author)
+  await tap('Undo last move',teachCourier,guide,'Use rule','Step')
+  expect(menu.querySelector('.crew-rule').textContent.trim()).toBe('Hand + new rules')
+  expect(menu.querySelector('.moves').getAttribute('aria-label')).toContain('Pip fetches and Shelf empty')
+  expect(menu.textContent).toContain('Pip needs a can')
+  await tap('By hand',fuel)
+  expect(menu.textContent).toContain('Everyone home!')
+  expect(write).not.toHaveBeenCalled()
+  expect(milestone).not.toHaveBeenCalled()
+})
+
+it('guards a single retap across courier handoffs and nested examples while allowing keyboard and new taps',async()=>{
+  const {tap,find}=open(lighted())
+  await tap(make)
+  function click(label,x=100,detail=1){
+    find(label).dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:x,clientY:90,detail}))
+  }
+  click(teachCourier)
+  click('Cancel')
+  click('Example')
+  click('By hand')
+  expect(find('Step')).toBeTruthy()
+  click('By hand')
+  click('Hand back')
+  expect(find(fuel)).toBeTruthy()
+  click('Hand back')
+  click('By hand')
+  expect(find('Step')).toBeTruthy()
+  click('Back to my trip')
+  click('Cancel')
+  await tap('Pip fetches',fuel)
+  click('Use rule')
+  click('Edit weather')
+  expect(find('Step')).toBeTruthy()
+  click('By hand')
+  click('Hand back',150)
+  click('Step',150,0)
+  expect(find('Turn 1')).toBeTruthy()
+})
+
+it('allows consecutive steps but guards a repeated tap after the last step',async()=>{
+  const {tap,find,menu}=open(lighted())
+  await tap(make,teachCourier,'Example')
+  for(const label of [...fourSteps,'Retry trip']){
+    find(label).dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:80,clientY:100,detail:1}))
+  }
+  expect(menu.textContent).toContain('Everyone home!')
+  await tap('Retry trip')
+  expect(menu.textContent).toContain('Boat 0 / 4')
+})
+
+it('solves every weather order and every still-winnable handoff when both signals are required',()=>{
+  const pip={below:2,fog:'fetch',shadow:'watch'}
+  const cards=[{empty:true},{fetch:true},{empty:true,fetch:true}]
+  const scores=cards.map(()=>[0,0])
+  for(const sky of orders){
+    const seen=new Set()
+    for(let mask=0;mask<16;mask++){
+      let state
+      const path=[]
+      for(let i=0;i<4;i++){
+        path.push(state)
+        state=playTurn(state,sky[i],pip,!!(mask&(1<<i)),2)
+        if(state.blocked||state.pip.miss)break
+      }
+      if(state.moves!==4||state.guided!==2)continue
+      for(const [n,start] of path.entries()){
+        const key=n+'-'+(mask%2**n)
+        if(seen.has(key))continue
+        seen.add(key)
+        cards.forEach((card,index)=>{
+          let turn=start
+          for(let i=n;i<4;i++){
+            const next=decision(turn?.fuel??2,sky[i],pip)
+            const choice=planCourier({...card,bring:true},next,!!turn?.shelf,2-(turn?.guided??0))
+            turn=playTurn(turn,sky[i],pip,choice.bring,2)
+            if(turn.blocked||turn.pip.miss)return
+          }
+          if(turn.guided===2)scores[index][n?1:0]++
+        })
+      }
+    }
+  }
+  expect(scores).toEqual([[6,46],[12,56],[12,80]])
+})
+
 it('lets both travelers cross every distinct order and keeps the old threshold behavior when fog is off',()=>{
   const forecasts=['GS..','G.S.','G..S','SG..','.GS.','.G.S','S.G.','.SG.','..GS','S..G','.S.G','..SG']
   expect([...orders].sort()).toStrictEqual(forecasts.sort())
@@ -349,6 +497,8 @@ it('swaps by touch, explains the failed shadow turn, and compares only matching 
   expect(find('Undo last move')).toBeUndefined()
   await tap('Turn 2','Back to trip',...program,guide,'Hear clue')
   expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('Pip needs a can'))
+  expect(find('Try again').className).toBe('gold')
+  expect(find(teachCourier).className).not.toBe('gold')
   expect(menu.textContent).toContain('Boat 0 / 4')
   expect(find('Undo last move')).toBeUndefined()
   await tap('Try again',fuel)

@@ -2,6 +2,7 @@ import { actions, cost, decision, names, nights } from './dockRules.js'
 import { weatherIcon } from './nightPicture.js'
 import { portrait, tripPicture } from './tripPicture.js'
 import { welcomeFeast } from './welcomeFeast.js'
+import { courierEditor, courierIcon, courierSummary, explainCard, explainPlan, planCourier, showPlan } from './courier.js'
 import { arrival } from './feastPicture.js'
 
 export const crossings=[
@@ -46,12 +47,41 @@ const fogDemo={below:2,fog:'fetch',shadow:''}
 
 // Only drawing and navigation capabilities cross this boundary. The dock's
 // own turns, test eligibility and unsaved editor stay parked in busyDock.
-export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,guest=false,weather=nights[1]}){
+export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,guest=false,weather=nights[1],lesson=false}){
   const {screen,menu,button,add,line,tile,draw,speak}=tools
   let rule={...original}, route=maker?{sky:weather,goal:2}:crossings[0]
-  let mode=guest?'play':maker?'design':'intro', edit, child, selected=null
+  let mode=guest||lesson?'play':maker?'design':'intro', edit, child, selected=null
   let turns=[], blocked=null, inspect=null, priorSky=null
   const previous=new Map()
+  const canTeach=maker&&!guest
+  let card=lesson?{empty:true,bring:true}:null, automatic=lesson, draft=null
+  function teachCourier(){
+    draft={...card}
+    draw()
+  }
+  function openLesson(){
+    child=practiceTrip(tools,{
+      maker:true,lesson:true,weather:'.S.G',original:{below:2,shadow:'watch',fog:'fetch'},
+      backLabel:'Back to my trip',exit:()=>{child=null;draw()},
+    })
+    draw()
+  }
+  // The dialog survives redraws and nested examples. Attach after its
+  // capture phase to check only the next click, even across a visit boundary.
+  function switchButton(row,label,...args){
+    const control=button(row,label,...args)
+    control.addEventListener('click',tap=>{
+      if(!tap.detail)return
+      menu.addEventListener('click',event=>{
+        if(!event.detail||event.timeStamp-tap.timeStamp>=280||
+           Math.hypot(event.clientX-tap.clientX,event.clientY-tap.clientY)>10)return
+        if(label==='Step'&&event.target.closest('button')?.textContent==='Step')return
+        event.preventDefault()
+        event.stopPropagation()
+      },{capture:true,once:true})
+    },true)
+    return control
+  }
 
   // A nested visit leaves its parent intact. A guest receives only the weather.
   function openCopy(passing){
@@ -89,8 +119,9 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
     cards[selected]=route.sky[i]
     design(cards.join(''))
   }
-  function move(bring){
+  function move(bring,plan){
     const step=playTurn(turns.at(-1),route.sky[turns.length],rule,bring,route.goal)
+    if(plan&&!step.blocked)step.courier=plan
     if(step.blocked)blocked=step
     else{
       blocked=null
@@ -153,6 +184,7 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
     const play=line(panel)
     button(play,'Try crossing',()=>{reset();draw()},true)
     button(play,'Teach Pip',teach)
+    switchButton(line(panel),'Teach the Courier',teachCourier).insertAdjacentHTML('afterbegin',courierIcon)
     const help=line(panel)
     button(help,'Show me',()=>{mode='example';draw()})
     button(help,'Pass the puzzle',()=>openCopy(true))
@@ -161,17 +193,19 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
 
   function back(){
     if(child)return child.back()
+    if(draft){draft=null;draw();return}
     if(maker&&!guest&&(edit||mode==='example')){
       edit=null
       if(mode==='example')mode='design'
       draw()
-    }else exit()
+    }else{window.speechSynthesis?.cancel();exit()}
   }
   return {show,back}
   function show(){
     if(child)return child.show()
+    if(canTeach)window.speechSynthesis?.cancel()
     const example=mode==='example'
-    const designing=mode==='design'&&!edit
+    const designing=mode==='design'&&!edit&&!draft
     const sky=example?'GS..':route.sky, goal=route.goal
     const frames=example?[playTurn(start,'G',fogDemo,true,2)]:turns
     const n=frames.length, state=frames.at(-1)??start
@@ -182,6 +216,11 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
     const waiting=goal-state.guided
     const spare=state.moves===4&&waiting>0&&state.shelf
     const reviewing=inspect!==null
+    const running=mode==='play'&&!reviewing&&!done&&!edit&&!draft
+    const next=running&&automatic?decision(state.fuel,event,rule):null
+    const plan=next?planCourier(card,next,state.shelf,waiting):null
+    const invite=canTeach&&state.moves===4&&!waiting&&!card&&!reviewing&&!edit&&!draft
+    const offer='You helped me get home. Can you teach me to help the next boat?'
     const intro='Guide '+goal+' travelers in 4 moves. You go first. Pip watches or takes one can from the shelf.'
     const fogAction=maker&&frames.find(turn=>turn.pip.sky==='G')?.pip.action
     const lowFuel=fogAction==='watch'?'Fog takes two fuel. What should Pip do when it gets foggy?':
@@ -197,18 +236,25 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
       (state.shelf?'The shelf has one can.':'Bring a can if Pip will fetch.')
     const swapHint=selected===null?'Tap two cards to swap them.':'Tap another card to swap with '+(selected+1)+'.'
     const stopped=blocked&&(maker?blocked.blocked:blocked.blocked+' Tap Back one to try again.')
-    const clue=edit?(maker?'Choose what Pip does in fog or shadow. Off uses the fuel rule.':'Change when Pip fetches. The shadow rule goes first. Only this practice copy changes.'):
+    const clue=draft?explainCard(draft)+(lesson?'':' Tap Example to try a separate trip.')+
+      (done?' Use rule restarts this trip.':''):
+      edit?(maker?'Choose what Pip does in fog or shadow. Off uses the fuel rule.':'Change when Pip fetches. The shadow rule goes first. Only this practice copy changes.'):
       designing?swapHint+' '+intro:
       example?'I bring one can. If there’s fog, Pip fetches it. Two in, two out. Your rule stays the same.':
       mode==='intro'?intro:mode==='demo'?'I guided one traveler. Pip watched the shadow. Now try from the start.':
-      stopped??(reviewing?'Turn '+(inspect+1)+'. '+names[step.sky]+'. Pip chose '+actions[step.action]+
+      stopped?(plan?explainPlan(plan)+' ':'')+stopped:
+      plan?names[event]+' next. '+explainPlan(plan)+' Tap Step.':
+      reviewing&&display.courier?'Turn '+(inspect+1)+'. '+explainPlan(display.courier)+' '+(step.miss||step.fuel+' fuel left.'):
+      invite?hint+' '+offer:
+      (reviewing?'Turn '+(inspect+1)+'. '+names[step.sky]+'. Pip chose '+actions[step.action]+
         (step.action==='fetch'?' and used a can.':' and left the shelf alone.')+' '+(step.miss||step.fuel+' fuel left.'):hint)
-    const head=screen((guest?'Puzzle turn':maker?'Make a crossing':'Work beside Pip')+' · Practice')
+    const head=screen((lesson?'Courier example':guest?'Puzzle turn':maker?'Make a crossing':'Work beside Pip')+' · Practice')
     head.classList.add('night-head')
-    button(head,backLabel,exit)
+    const leave=canTeach?switchButton:button
+    leave(head,backLabel,()=>{window.speechSynthesis?.cancel();exit()})
     head.append(menu.querySelector('h2'))
     button(head,'Hear clue',()=>speak(clue))
-    const home=mode==='play'&&!edit&&!reviewing&&state.moves===4&&!waiting
+    const home=mode==='play'&&!draft&&!edit&&!reviewing&&state.moves===4&&!waiting
     const feast=button(head,home?'Welcome them':'Welcome Feast',()=>{
       child=welcomeFeast(tools,()=>{child=null;draw()},'Back to crossing')
       draw()
@@ -229,7 +275,7 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
         tile(card,selected===i?'↔':'−'+cost(weather))
         continue
       }
-      const canView=turn&&!blocked&&!edit&&mode==='play'
+      const canView=turn&&!blocked&&!edit&&!draft&&mode==='play'
       const cell=canView?button(forecast,'',()=>{inspect=inspect===i?null:i;draw()}):line(forecast,'')
       cell.className=turn?(turn.pip.miss?'delay':'passed'):i===n&&!done?'next':''
       if(canView){
@@ -240,7 +286,7 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
       tile(cell,names[weather]+' −'+cost(weather))
       tile(cell,turn?(turn.pip.miss?'! ':'✓ ')+actions[turn.pip.action]:'Turn '+(i+1))
     }
-    left.insertAdjacentHTML('beforeend',tripPicture(goal,display,step&&{...step,guide:display.guide}))
+    left.insertAdjacentHTML('beforeend',tripPicture(goal,display,step&&{...step,guide:display.guide},!!display.courier||!!plan||!!draft))
     const meter=line(left)
     tile(meter,'Fuel '+display.fuel)
     tile(meter,display.shelf?'Shelf full · 1 can':'Shelf empty')
@@ -251,17 +297,32 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
       tile(trace,swapHint)
       tile(trace,previous.size?'Which part needs changing this time, your move or Pip’s?':'Fog takes 2 fuel · Watch for shadows')
     }else if(blocked){
-      if(blocked.pip)tile(trace,reason(blocked.pip,rule))
+      if(blocked.pip||next)tile(trace,reason(blocked.pip??next,rule))
       tile(trace,stopped,'warn')
     }else if(step){
       const fetch=step.action==='fetch'
       const hand=display.bring?'Bring fuel':display.ride?'Ride along':display.guide?'Guide':'Tried to guide'
-      tile(trace,'Turn '+(inspect===null?n:inspect+1)+' · '+hand+' · '+reason(step,example?fogDemo:rule),'step')
+      tile(trace,'Turn '+(inspect===null?n:inspect+1)+' · '+(display.courier?'Courier · ':'')+hand+' · '+reason(step,example?fogDemo:rule),'step')
       tile(trace,(fetch?'Used 1 can · ':'')+step.before+(fetch?' + '+(step.filled-step.before):'')+
         ' − '+cost(step.sky)+(step.filled<cost(step.sky)?' · Empty':' = '+step.fuel)+' · '+(step.miss||'Boat moves!'))
     }else{
       tile(trace,guest?'Guide both travelers in 4 turns. You go first!':'Bring fuel → 1 can on the shelf')
       tile(trace,'Fetch uses 1 can · Watch leaves it')
+    }
+    if(draft){
+      courierEditor(tools,panel,draft,{
+        switchButton,
+        update:value=>{draft=value;draw()},cancel:()=>{draft=null;draw()},
+        example:lesson?null:openLesson,done,
+        use:()=>{
+          if(done||mode==='design')reset()
+          card=draft
+          draft=blocked=null
+          automatic=true
+          draw()
+        },
+      })
+      return
     }
     if(edit){editor(panel);return}
     if(designing){workshop(panel);return}
@@ -292,11 +353,25 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
       for(const option of crossings)pick(routes,option.name,route===option,()=>{if(option!==route){reset(option);draw()}})
     }
     tile(panel,reviewing?'Turn '+(inspect+1)+' · '+result(display,goal):result(state,goal)+(done?'':' · '+names[event]+' next'),'dock-caption')
-    if(maker)program(panel,blocked?blocked.pip:step)
+    if(maker)program(panel,next??(blocked?blocked.pip:step))
     else tile(panel,summary(rule),'pip-state')
+    if(plan){
+      tile(panel,'Next · '+explainCard(card),'pip-state')
+      showPlan(tools,panel,plan,'Turn '+(n+1))
+    }else if(display.courier&&(reviewing||done)){
+      tile(panel,explainCard(display.courier.card),'pip-state')
+      showPlan(tools,panel,display.courier,'Turn '+(reviewing?inspect+1:n))
+    }
+    let controls
     if(reviewing){
       button(line(panel),'Back to trip',()=>{inspect=null;draw()},true)
       if(maker)return
+    }else if(plan){
+      controls=line(panel)
+      if(!blocked){
+        switchButton(controls,'Step',()=>move(plan.bring,plan),true)
+      }else tile(panel,'Change the rule or try by hand.','pip-state')
+      switchButton(controls,'By hand',()=>{automatic=false;blocked=null;draw()},!!blocked)
     }else if(maker&&blocked){
       button(line(panel),'Try again',()=>{blocked=null;draw()},true)
     }else if(!done&&!blocked){
@@ -309,6 +384,12 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
       tile(panel,hint)
       if(maker&&step.miss)tile(panel,'Tap a turn to look back.','pip-state')
     }
+    if(canTeach){
+      if(invite)tile(panel,offer,'pip-state')
+      const crew=controls??line(panel)
+      if(card&&!automatic&&!done)switchButton(crew,'Hand back',()=>{automatic=true;blocked=null;draw()})
+      switchButton(crew,'Teach the Courier',teachCourier,invite||(automatic&&spare)).insertAdjacentHTML('afterbegin',courierIcon)
+    }
     const row=line(panel)
     if(n||(!maker&&blocked))button(row,maker?'Undo last move':'Back one',()=>{
       inspect=null
@@ -316,8 +397,8 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
       if(maker||!blocked)turns.pop()
       blocked=null
       draw()
-    },!reviewing&&((!maker&&Boolean(blocked))||(spare&&state.bring)))
-    button(row,'Retry trip',()=>{reset();draw()},!reviewing&&spare&&!state.bring)
+    },!reviewing&&((!maker&&Boolean(blocked))||(spare&&!automatic&&state.bring)))
+    button(row,'Retry trip',()=>{reset();draw()},!reviewing&&spare&&!automatic&&!state.bring)
     button(row,maker?'Teach Pip':'Edit copy',teach,!reviewing&&done&&!spare&&(!maker||waiting>0||Boolean(step?.miss)))
     if(maker&&!guest){
       const designRow=line(panel)
@@ -328,7 +409,7 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
     }
     const before=previous.get(key(route))
     if(before){
-      const compare=line(panel,'branches')
+      const compare=line(card?layout:panel,'branches')
       function score(label,r,frames){
         const count=cans(frames)
         const used=count+' can'+(count===1?'':'s')+' used'
@@ -339,9 +420,17 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
         }
         const box=tile(compare,label+' · Below '+r.below)
         tile(box,'Fog '+(actions[r.fog]||'Off')+' · Shadow '+(actions[r.shadow]||'Off'),'responses')
+        if(card){
+          const role=tile(box,courierSummary(frames),'crew-rule')
+          if(frames.some(t=>t.courier))role.insertAdjacentHTML('afterbegin',courierIcon)
+        }
         const moves=tile(box,used,'moves')
         moves.setAttribute('role','img')
-        const labels=frames.map(t=>t.bring?'Bring fuel':t.ride?'Ride along':'Guide someone')
+        const labels=frames.map(t=>{
+          const move=t.bring?'Bring fuel':t.ride?'Ride along':'Guide someone'
+          if(!card)return move
+          return t.courier?'Courier. '+explainCard(t.courier.card)+' Chose '+move:'By hand. '+move
+        })
         moves.setAttribute('aria-label',(labels.join(', ')||'No moves')+'. '+used)
         moves.insertAdjacentHTML('afterbegin',frames.map(t=>portrait(t.bring,t.ride)).join(''))
         tile(box,outcome,'outcome')
