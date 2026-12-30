@@ -17,8 +17,8 @@ function helpers(crew){
   const friend='<g transform="translate(13 4) scale(.66)">'+character(hood,{...colors,r:'#528ad5',o:'#7ae6ea',d:'#31437a'},0,0)+'</g>'
   let result=at(land.raft,fox)+at(land.landing,friend)
   const last=crew.lights.at(-1)
-  if(crew.plan)result+=marker(crew.plan.to,crew.paused?'Ⅱ':'↓')
-  else if(last!==undefined){
+  if(crew.plan&&crew.plan.to<60)result+=marker(crew.plan.to,crew.paused?'Ⅱ':'↓')
+  else if(last<60){
     result+=at(last,'<g transform="translate(10 3)">'+parcel+'</g>')
   }
   return result
@@ -36,7 +36,7 @@ export function meadow(b,bridge,build,crew){
   draw+=at(land.raft,[-10,0,10].map(d=>'<g transform="translate('+d+' 0)"><rect x="-5" y="-24" width="10" height="22" rx="4" fill="#874633"/><circle cy="-6" r="5" fill="#fbd787" stroke="#804739" stroke-width="2"/></g>').join(''))
   draw+=marker(land.entrance,'←')+marker(land.pier,bridge?'✓':'⚒')+marker(land.landing,'⚑')
   for(const [i,c] of Array.from(b.lots).entries())if(art[c])draw+=at(i,art[c])
-  if(crew)for(const n of [land.landing,...crew.lights]){
+  if(crew)for(const n of [land.landing,...crew.lights.filter(n=>n<60)]){
     draw+=at(n,'<circle cy="-16" r="21" fill="url(#glow)"/><path fill="#fffacd" d="M-3 -24h6v14h-6Z"/>')
   }
   if(build&&Number.isInteger(build.to))draw+=at(build.to,'<g opacity=".68">'+art[build.piece]+'</g>')

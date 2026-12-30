@@ -9,6 +9,7 @@ export function validTrail(g){
   const hasBank=t&&Object.hasOwn(t,'bank')
   const keys=Object.keys(startTrail())
   if(hasBank)keys.push('bank')
+  if(t&&Object.hasOwn(t,'isle'))keys.push('isle')
   if(t&&Object.hasOwn(t,'book'))keys.push('book')
   if(t&&Object.hasOwn(t,'crew'))keys.push('crew')
   return g.schema===2 && exact(t,keys) && (!hasBank || (t.beacon && !!g.river)) &&
@@ -47,6 +48,7 @@ export function trailSummary(t,detailed){
   return ['Woods · '+starCount(t)+'/3 sparks',detailed&&spots.join(', '),
     t.beacon?'Lookout lit':t.lookout?'Lookout found':'Lookout hidden',
     t.bank&&'Riverbend · '+t.bank.wood+' driftwood',
+    t.isle&&'Twinlight · '+['Sun','Moon'].map((label,i)=>label+((t.isle.lit>>i)&1?' lit':(t.isle.glass>>i)&1?' lens found':' dark')).join(', '),
     detailed&&t.bank&&Array.from(t.bank.lots,(v,i)=>v==='.'?'':v+(i+1)).filter(Boolean).join(' ')].filter(Boolean).join(' · ')
 }
 export function explore(t,n){

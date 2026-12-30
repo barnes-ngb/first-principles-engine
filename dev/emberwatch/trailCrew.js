@@ -17,9 +17,9 @@ export function validBook(t){
     c.rule.keep>=c.rule.load&&(c.rule.to===null||available.includes(c.rule.to)))&&
     new Set(t.book.map(c=>c.name)).size===t.book.length
 }
-export const sites=t=>[land.pier,...Array.from(t.bank.lots,(piece,n)=>piece==='S'?n:null).filter(cell)]
-export const title=n=>n===null?'Choose a stop':n===land.pier?'Bridge camp':'Shed '+(n+1)
-export const validPlan=p=>exact(p,['to','keep','load']) && cell(p.to) &&
+export const sites=t=>[land.pier,...(t.isle?[60,61]:[]),...Array.from(t.bank.lots,(piece,n)=>piece==='S'?n:null).filter(cell)]
+export const title=n=>n===60?'Sun post':n===61?'Moon post':n===null?'Choose a stop':n===land.pier?'Bridge camp':'Shed '+(n+1)
+export const validPlan=p=>exact(p,['to','keep','load']) && (cell(p.to)||p.to===60||p.to===61) &&
   [1,2,3].includes(p.keep) && [1,2,3].includes(p.load)
 export function validCrew(t){
   if(!t||!Object.hasOwn(t,'crew'))return true
@@ -34,7 +34,7 @@ export function relocate(t,from,to){
   if(!t.crew||!cell(from))return
   const c=t.crew
   for(const card of t.book??[])if(card.rule.to===from)card.rule.to=to
-  c.lights=c.lights.map(n=>n===from?to:n).filter(cell)
+  c.lights=c.lights.map(n=>n===from?to:n).filter(n=>n!==null)
   if(c.plan?.to===from){
     if(cell(to))c.plan.to=to
     else{c.plan=null;c.paused=false}
@@ -52,7 +52,7 @@ export function crewTurn(t){
     t.bank.wood-=load
     light(t,to)
     c.plan=null
-    return 'Delivered '+load+' to '+title(to)+'! Look for the glow.'
+    return 'Delivered '+load+' to '+title(to)+(to>=60?'! Fit the lens at the post.':'! Look for the glow.')
   }
   if(t.bank.wood<keep){
     t.bank.wood++
@@ -74,6 +74,6 @@ export function crewSummary(t){
   if(!t.crew)return ''
   const {lights,plan,paused}=t.crew
   const book=(t.book??[]).map(({name,rule})=>name+' → '+title(rule.to)+' × '+rule.load+' · Pip '+rule.keep)
-  return ['East camp lit',...book,...lights.map(n=>title(n)+' lit'),plan&&
+  return ['East camp lit',...book,...lights.map(n=>title(n)+(n>=60?' supplied':' lit')),plan&&
     (paused?'Paused':'Working')+' · '+title(plan.to)+' × '+plan.load+' · Pip '+plan.keep].filter(Boolean).join(', ')
 }
