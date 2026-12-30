@@ -10,9 +10,10 @@ import {workshop} from './trailWorkshop.js'
 import {forest,hero,x,y} from './trailArt.js'
 
 // Practice and walks are transient. Village milestones use the river save barrier.
-export function openTrail({screen,menu,button,bar,add,read,change,home,draw,speak,status,back}){
-  let pos=woods.home, info='', timer, busy=false, map=false
-  let riverside=false, island=false, boats=null
+export function openTrail({screen,menu,button,bar,add,read,change,home,draw,speak,status,back,atIsland=false}){
+  let island=Boolean(atIsland&&read().trail?.isle)
+  let pos=island?quay:woods.home, info='', timer, busy=false, map=false
+  let riverside=island, boats=null
   const crew=team({save,draw,speak,back})
   const shop=workshop({save,draw})
   const state=()=>read().trail??startTrail()

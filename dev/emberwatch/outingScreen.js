@@ -1,11 +1,12 @@
+import { buildClue, repairExample, onShore, stockStatus, suppliesHint } from './pipMove.js'
 import { openTrail } from './trailScreen.js'
 import { morning } from './rules.js'
-import { assign, crossings, defaults, distance, finished, finishStock, gather, guide, lights, navigate,
+import { assign, crossings, defaults, distance, finished, finishStock, guide, lights, navigate,
   lampHint, lamps, riddles, switches, pipReady, project, rescued, rings, river, runPip, shouldRing, signal, takeLog, tried, watch } from './outing.js'
 import { scene } from './riverScene.js'
 import { busyDock } from './busyDock.js'
 
-export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyNight,trails,explore:walkIn}) {
+export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyNight,trails,explore:walkIn,atIsland}) {
   let site='wood', notice='', teacher=null, timer, busy=false, stopped=false
   let saved='On this tablet', night=null
   function pausePip(){
@@ -103,12 +104,20 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
     const head=screen('Teach Pip · Practice copy')
     button(head,'← River',()=>{teacher=null;draw()})
     button(head,'Example',()=>{teacher={rule:{...defaults[site]},tested:null};draw()})
+    if(site==='wood')head.classList.add('pack-tools')
+    const g=read()
+    const total=g.wood+onShore(g)
+    const when=g.phase==='dawn'?'Choose New day.':'Start night, then New day.'
+    const forecast=total<rule.target?'Short on logs. '+when:
+      rule.repeat&&total<rule.target+2?'Need more after spending two? '+when:''
+    const stock='Your village · '+g.wood+' in pack · '+onShore(g)+' on shore'+(forecast?' · '+forecast:'')
+    let comparison=''
     const clue={
       wood:'Fill to '+rule.target+'. Spend two on the bridge. What will Pip do next?',
       guide:'A broken bridge! Which flash leads the courier around it?',
       watch:'Check a friend and a shadow. When should Pip ring the bell?',
     }[site]
-    button(head,'Hear clue',()=>speak(clue))
+    button(head,'Hear clue',()=>speak(site==='wood'?clue+' '+comparison+' '+stock:clue))
     add('p',clue)
     function edit(key,value) {
       teacher.undo={...rule}
@@ -124,14 +133,15 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
       button(row,'🪵 Fill to '+rule.target,()=>edit('target',rule.target===5?2:rule.target+1))
       button(row,'Do once',()=>edit('repeat',false),!rule.repeat)
       button(row,'Keep stocked',()=>edit('repeat',true),rule.repeat)
-      while(copy.wood<rule.target)gather(copy)
       if(tested){
-        project(copy,'bridge')
-        const left=copy.wood
-        while(pipReady(copy))runPip(copy)
-        trace=[rule.target+' logs','Repair −2',left+' left',rule.repeat?'Pip gathers '+(copy.wood-left):'Pip rests',copy.wood+(copy.wood===1?' log':' logs')]
+        const once=repairExample({...rule,repeat:false})
+        const repeat=repairExample({...rule,repeat:true})
+        const result=rule.repeat?repeat:once
+        Object.assign(copy,result.copy)
+        trace=[rule.target+' logs','Repair −2',result.left+' left',rule.repeat?'Pip gathers '+result.added:'Pip rests',copy.wood+(copy.wood===1?' log':' logs')]
         if(rule.repeat&&copy.wood<rule.target)trace.push('Shore empty')
-      }
+        comparison='Do once → '+once.copy.wood+' left · Keep stocked → '+repeat.copy.wood+' in pack'
+      }else while(pipReady(copy))runPip(copy)
     }else if(site==='guide'){
       for(const first of ['bridge','tower'])button(row,lights[first]+' first',()=>edit('first',first),rule.first===first)
       if(tested){
@@ -162,6 +172,10 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
         cards.append(card)
       })
     }
+    if(site==='wood'){
+      if(comparison)add('p',comparison,'pip-state')
+      add('p',stock)
+    }
     const actions=bar()
     button(actions,site==='wood'?'Test repair':site==='watch'?'Test visitors':'Test flashes',()=>{teacher.tested={...rule};draw()},!tested)
     button(actions,'Apply to village',()=>{
@@ -180,7 +194,7 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
       q.tried|=1
       finishStock(g)
       return '+1 log · Try Teach Pip'
-    },(g,q)=>q.active==='wood'&&!q.paused&&(g.wood===q.plans.wood.target||g.taken===31)),g.wood<2)
+    },(g,q)=>q.active==='wood'&&!q.paused&&(g.wood===q.plans.wood.target||g.taken===31)),g.wood<2&&onShore(g)>0,!onShore(g))
     for(const [key,label] of [['bridge','Footbridge'],['post','Watch post']]){
       button(row,label+(q[key]?' ✓':' · 2 logs'),()=>change(g=>{
         project(g,key)
@@ -306,8 +320,8 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
     }
     explore(q)
   }
-  function walk(){
-    night=openTrail({screen,menu,button,bar,add,read,change,home,draw,speak,status:()=>saved,back:toRiver})
+  function walk(startAtIsland=false){
+    night=openTrail({atIsland:startAtIsland,screen,menu,button,bar,add,read,change,home,draw,speak,status:()=>saved,back:toRiver})
     draw()
   }
   function draw(){
@@ -319,23 +333,21 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
     const ready=working
     const next=rescued(q)?'map':'guide'
     const head=screen(q.dock?'The lighted dock':q.route?'Second landing':rescued(q)?'The courier’s map':'The Lost Courier')
-    button(head,'← Village',home)
+    if(site==='wood')head.classList.add('pack-tools')
+    const low=site==='wood'&&Boolean(suppliesHint(g))
+    button(head,'← Village',home,low)
     if(trails)button(head,'Explore woods',walk)
     if(busyNight&&q.dock){
       const openDock=entry=>{
         night=busyDock({screen,menu,button,bar,add,read,change,home,draw,speak,status:()=>saved,back:toRiver},entry)
         draw()
       }
-      button(head,'⛵ Pip’s Busy Night',()=>openDock('night'),true)
-      button(head,'Make a crossing',()=>openDock('maker'),true)
-      button(head,'Welcome Feast',()=>openDock('feast'),true)
+      button(head,'⛵ Pip’s Busy Night',()=>openDock('night'),!low)
+      button(head,'Make a crossing',()=>openDock('maker'),!low)
+      button(head,'Welcome Feast',()=>openDock('feast'),!low)
     }
-    const available=5-g.taken.toString(2).replaceAll('0','').length
     const clues={
-      wood:q.bridge?'Crossing repaired. Guide the courier or build a watch post.':
-        g.wood>=2?'Patch the footbridge or build a watch post.':
-        available+g.wood<2?'Low on wood. Follow the tower detour or wait for New day.':
-        'Gather logs, then teach Pip. Patch the footbridge for two logs.',
+      wood:buildClue(g,q,trails),
       guide:q.steps===3?q.beacon?'Home safe! Open the map.':'Light the beacon!':'Flash '+lights[signal(q)]+' · '+(q.beacon?'Beacon ready':'Light the beacon before your friend arrives.'),
       watch:q.broken?'Fix the lantern for free.':q.visitor===2?'Watch complete. Follow the map.':!q.revealed?'Shine a light on the visitor.':q.visitor?'A shadow! Ring the warning.':'A friend! Welcome the traveler.',
       map:!rescued(q)?'The courier has a map. Guide the courier home.':!q.route?'Pick a path to the second landing.':q.mile<distance(q)?'Find the next sign · '+lights[crossings[q.route][q.mile]]:q.steps<3||q.visitor<2?'Guide the traveler and protect the landing. Try a saved plan!':q.dock?'Dock lit! Take another path or return to the village.':'Light the dock to show the way home.',
@@ -346,7 +358,11 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
       site==='map'&&q.route&&q.mile<distance(q)?'Match the letter to a sign. Tap the envelope to listen.':
       site==='map'&&q.route&&(!q.dock||q.replay)&&q.steps===3&&q.visitor===2?
         'Light all four lamps. Each tap flips its neighbors too.':clues
-    button(head,'Hear clue',()=>{notice=clues;speak(clues);draw()})
+    button(head,'Hear clue',()=>{
+      notice=site==='wood'?'':clues
+      speak(site==='wood'&&q.active==='wood'?clue+' '+stockStatus(g):clues)
+      draw()
+    })
     const count=document.createElement('b')
     count.textContent='🪵 '+g.wood+(g.wood===1?' log':' logs')+' · '+saved
     head.append(count)
@@ -377,7 +393,7 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
       const plan=q.plans[q.active]
       const job=q.active==='wood'?'Fill to '+plan.target+' · '+(plan.repeat?'Keep stocked':'Do once'):
         q.active==='guide'?'Flash '+lights[plan.first]+' first':'Ring · '+rings[plan.when]
-      const state=q.done?'Done':q.paused?'Paused':ready?'Working':q.active==='wood'&&g.wood<plan.target?'Shore empty':'Waiting'
+      const state=q.active==='wood'?stockStatus(g):q.done?'Done':q.paused?'Paused':ready?'Working':'Waiting'
       if(!q.done)button(rules,q.paused?'Resume Pip':'Take over',()=>change((g,q)=>{
         q.paused=!q.paused
         finished(g)
@@ -396,7 +412,7 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
       },2600)
     }
   }
-  if(trails&&walkIn)walk()
+  if(trails&&walkIn)walk(atIsland)
   else draw()
   function toRiver(){
     night?.stop?.()
