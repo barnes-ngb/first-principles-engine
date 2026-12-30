@@ -3,8 +3,22 @@
 import {cell,exact} from './trail.js'
 import {land} from './trailBank.js'
 
+export const capacity=12
+export function validName(s){
+  return typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=24&&
+    !/[\p{Cc}\p{Cs}\u2028-\u202e\u2066-\u2069]/u.test(s) && /[^\s\p{Cf}]/u.test(s)
+}
+export function validBook(t){
+  if(!t||!Object.hasOwn(t,'book'))return true
+  if(!t.crew||!Array.isArray(t.book)||!t.book.length||t.book.length>capacity)return false
+  const available=sites(t)
+  return t.book.every(c=>exact(c,['name','rule'])&&validName(c.name)&&
+    exact(c.rule,['to','keep','load'])&&validPlan({...c.rule,to:land.pier})&&
+    c.rule.keep>=c.rule.load&&(c.rule.to===null||available.includes(c.rule.to)))&&
+    new Set(t.book.map(c=>c.name)).size===t.book.length
+}
 export const sites=t=>[land.pier,...Array.from(t.bank.lots,(piece,n)=>piece==='S'?n:null).filter(cell)]
-export const title=n=>n===land.pier?'Bridge camp':'Shed '+(n+1)
+export const title=n=>n===null?'Choose a stop':n===land.pier?'Bridge camp':'Shed '+(n+1)
 export const validPlan=p=>exact(p,['to','keep','load']) && cell(p.to) &&
   [1,2,3].includes(p.keep) && [1,2,3].includes(p.load)
 export function validCrew(t){
@@ -19,6 +33,7 @@ export function validCrew(t){
 export function relocate(t,from,to){
   if(!t.crew||!cell(from))return
   const c=t.crew
+  for(const card of t.book??[])if(card.rule.to===from)card.rule.to=to
   c.lights=c.lights.map(n=>n===from?to:n).filter(cell)
   if(c.plan?.to===from){
     if(cell(to))c.plan.to=to
@@ -26,7 +41,8 @@ export function relocate(t,from,to){
   }
 }
 export function light(t,to){
-  if(!t.crew.lights.includes(to))t.crew.lights.push(to)
+  t.crew.lights=t.crew.lights.filter(n=>n!==to)
+  t.crew.lights.push(to)
 }
 export function crewTurn(t){
   const c=t.crew
@@ -57,6 +73,7 @@ export function testDelivery(p){
 export function crewSummary(t){
   if(!t.crew)return ''
   const {lights,plan,paused}=t.crew
-  return ['East camp lit',...lights.map(n=>title(n)+' lit'),plan&&
+  const book=(t.book??[]).map(({name,rule})=>name+' → '+title(rule.to)+' × '+rule.load+' · Pip '+rule.keep)
+  return ['East camp lit',...book,...lights.map(n=>title(n)+' lit'),plan&&
     (paused?'Paused':'Working')+' · '+title(plan.to)+' × '+plan.load+' · Pip '+plan.keep].filter(Boolean).join(', ')
 }

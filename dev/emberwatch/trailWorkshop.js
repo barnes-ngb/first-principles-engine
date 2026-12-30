@@ -55,10 +55,11 @@ export function workshop({draw,save}){
         button(r,'Remove…',()=>choose({...draft,to:null,remove:true}),false,draft.remove)
         if(draft.remove)button(r,'Remove '+parts[piece]+' · no refund',()=>save(t=>{
           const bits=t.bank.lots.split('')
+          const stopped=t.crew?.plan?.to===from
           relocate(t,from,null)
           bits[from]='.'
           t.bank.lots=bits.join('')
-          return parts[piece]+' removed'
+          return parts[piece]+' removed'+(stopped?' · Job stopped. Your logs are safe.':'')
         },reset))
       }
     }

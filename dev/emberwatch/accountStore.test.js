@@ -258,6 +258,43 @@ it('reopens the tested dock forecast after lost sync, isolates children and prot
   expect(b.open(confirmed).world).toStrictEqual(newer)
 })
 
+it('keeps two named programs and a single transfer across devices, lost reply and stale pre-trail save',async()=>{
+  const {river}=await import('./outing')
+  const {bank}=await import('./trailBank')
+  const {crewTurn}=await import('./trailCrew')
+  const a=device(), b=device(sessionStorage)
+  const old={...morning(),river:river()}
+  const original=a.open(await a.inspect())
+  original.save(old)
+  expect(await original.milestone()).toBe(true)
+  const stale=b.open(await b.inspect())
+  const book=[{name:'Camp',rule:{to:33,keep:3,load:2}},{name:'Store',rule:{to:18,keep:3,load:2}}]
+  const trail={lookout:true,beacon:true,stars:7,book,
+    bank:{lots:bank().lots.replace(/^(.{18})./,'$1S'),wood:2},
+    crew:{plan:{...book[1].rule},lights:[],paused:false}}
+  original.save({...old,trail})
+  expect(await original.milestone()).toBe(true)
+  crewTurn(trail)
+  const next={...old,trail}
+  original.save(next)
+  fault='lost'
+  expect(await original.milestone()).toBe(false)
+  const operation=records.get(a.accountKey)
+  fault='none'
+  expect(await original.milestone()).toBe(true)
+  expect(records.get(a.accountKey)).toStrictEqual(operation)
+  expect(operation.world.trail.bank.wood).toBe(0)
+  const sibling=accountStore({repository:accountRepository({...options,childId:'b'}),
+    storage:()=>localStorage,allowed:options.allowed})
+  expect((await sibling.inspect()).local).toBeNull()
+  stale.save({...old,wood:1,taken:1})
+  await expect(stale.milestone()).rejects.toThrow('stale')
+  const conflict=await b.inspect()
+  expect(conflict.conflict).toBe(true)
+  const confirmed=await b.resolve(conflict,false)
+  expect(b.open(confirmed).world).toStrictEqual(next)
+})
+
 it('retires a river visit when another device advances after a lost milestone reply',async()=>{
   const a=device(),b=device(sessionStorage)
   const one=a.open(await a.inspect())
