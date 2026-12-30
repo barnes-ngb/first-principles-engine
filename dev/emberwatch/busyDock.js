@@ -2,6 +2,7 @@ import { nightPicture, weatherIcon } from './nightPicture.js'
 import { decision, nights, names, actions, cost } from './dockRules.js'
 import { practiceTrip } from './practiceTrip.js'
 import { waiting } from './tripPicture.js'
+import { welcomeFeast } from './welcomeFeast.js'
 
 export { decision, nights }
 const example={below:2,shadow:''}
@@ -12,7 +13,7 @@ function describe(rule){
 }
 const same=(a,b)=>a?.below===b.below && a.shadow===b.shadow && a.night===b.night
 
-export function busyDock({screen,menu,button,bar,add,read,change,home,back,draw,speak,status},make=false){
+export function busyDock({screen,menu,button,bar,add,read,change,home,back,draw,speak,status},entry){
   let rule={...(read().river.routine??example)}
   let index=(rule.night??1)-1, turns=[], teaching=false, pause=false
   let played=Boolean(read().river.routine), idea=Boolean(rule.shadow), picking=false
@@ -108,7 +109,8 @@ export function busyDock({screen,menu,button,bar,add,read,change,home,back,draw,
     }
   }
   const tools={screen,menu,button,add,line,tile,draw,speak}
-  if(make)trip=practiceTrip(tools,{
+  if(entry==='feast')return welcomeFeast(tools,back,'Back to dock')
+  if(entry==='maker')trip=practiceTrip(tools,{
     maker:true,exit:back,backLabel:'Back to dock',
     original:read().river.routine??{below:2,shadow:'watch'},
   })

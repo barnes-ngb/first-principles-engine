@@ -1,7 +1,7 @@
 import { fox } from './riverScene.js'
 
 const coats=['#4be0bf','#fd886e','#cd91ff']
-function traveler(i,wave){
+export function traveler(i,wave){
   return `<path fill="#311d39" d="M-8 0v-11h-3v-12h4v-5H6v4h5v13H8V0H3v-3h-6v3z"/>
     <path fill="${coats[i]}" d="M-6-4v-10h-3v-7h4v-5H4v4h5v8H6v10z"/>
     <path fill="#ffce91" d="M-5-20H7v7H-5z"/><path fill="#372339" d="M-2-18h2v3h-2zM4-18h2v3H4z"/>
@@ -16,7 +16,7 @@ const boat=`<path fill="#ffda70" d="M-2-30v19h-12zM1-27v16h11z"/>
   <path fill="#ff8563" d="M-16-9h32L10-2h-20z"/><path stroke="#9aece0" stroke-width="2" d="M-13 0h26"/>`
 export const portrait=(bring,ride=false)=>`<svg aria-hidden="true" viewBox="-16 -31 32 32">${bring?can:ride?boat:traveler(0,true)}</svg>`
 
-function cottage(i,lit,newly){
+export function cottage(i,lit,newly){
   return `<g transform="translate(${303+i*38} 63)">
     <path fill="#905151" stroke="#34223d" stroke-width="2" d="M-15 0v-23L0-40l15 17V0Z"/>
     <path fill="${coats[i]}" stroke="#39284e" stroke-width="2" d="M-20-22 0-46 20-22h-9L0-35l-11 13Z"/>

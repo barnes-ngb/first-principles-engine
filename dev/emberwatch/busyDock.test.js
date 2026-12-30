@@ -5,6 +5,7 @@ import { morning } from './rules'
 import { restore } from './store'
 import { assign, river } from './outing'
 import { openRiver } from './outingScreen'
+import { canHost, planFeast, playFeast } from './feastRules'
 
 const lighted=()=>({...morning(),river:{...river(),beacon:true,dock:true,route:'fog',mile:5,steps:3}})
 const simple={below:1,shadow:'',night:1}
@@ -509,4 +510,191 @@ it('keeps a completed win on undo, then uses the most recent completed trip on t
   expect(outcomes()).toEqual(['Everyone home!','Boat home · 1 waiting'])
   await tap('Undo last move',guide)
   expect(outcomes()).toEqual(['Boat home · 1 waiting','Everyone home!'])
+})
+
+const supper='Welcome Feast', step='Guide guest'
+it('keeps the two priority solutions distinct and checks jobs anew each turn',()=>{
+  const ring={woodFirst:false}, wood={woodFirst:true}
+  const ember={...ring,first:{when:'ember',action:'wood'}}
+  const danger={...wood,first:{when:'step',action:'ring'}}
+  const play=(steps,embers,program)=>{
+    let state={steps,embers}
+    const moves=[]
+    while(state.steps||state.embers){
+      const {action}=planFeast(state,program)
+      state=playFeast(state,action)
+      if(state.miss)return state.miss
+      moves.push(action)
+    }
+    expect(planFeast(state,program).action).toBeNull()
+    return moves.join(' ')
+  }
+  for(const order of [ring,wood,ember,danger]){
+    expect(play(1,2,order)).toBe(order===wood?'shadow':'ring wood')
+    expect(play(2,1,order)).toBe(order===ring?'fire':'wood ring')
+    expect(play(2,2,order)).toBe(order.woodFirst?'wood ring':'ring wood')
+    for(const n of [1,2]){
+      expect(play(n,0,order)).toBe('ring')
+      expect(play(0,n,order)).toBe('wood')
+    }
+    expect(play(0,0,order)).toBe('')
+  }
+  expect(play(2,1,{...wood,first:{when:'ember',action:'ring'}})).toBe('fire')
+  expect(play(1,2,{...ring,first:{when:'step',action:'wood'}})).toBe('shadow')
+  for(const needs of [{steps:1,embers:1},{steps:3,embers:1},{steps:0,embers:-1}]){
+    expect(canHost(needs)).toBe(false)
+    expect(()=>playFeast(needs,'wood')).toThrow()
+  }
+})
+
+it('hosts by hand, retries a custom supper identically and keeps the demo separate',async()=>{
+  const {menu,tap,find,speak,write}=open(lighted())
+  await tap(supper,'Orchard','Make a supper','Hear clue')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('0 means safe. 1 means act now.'))
+  await tap('Embers 1')
+  expect(find('Try supper').disabled).toBe(true)
+  await tap('Hear clue')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('two helpers'))
+  await tap('Steps 2','Try supper')
+  const picture=()=>menu.querySelector('.feast-art').outerHTML
+  const start=picture()
+  await tap('Ring the bell')
+  expect(menu.textContent).toContain('Fire went out')
+  expect(find('Ring').disabled).toBe(true)
+  expect(find('Add wood').disabled).toBe(true)
+  expect(menu.querySelector('.hotspot')).toBeNull()
+  await tap('Retry')
+  expect(find('Retry').disabled).toBe(true)
+  expect(find('Back one').disabled).toBe(true)
+  expect(picture()).toBe(start)
+  await tap('Feed the fire')
+  const midway=picture()
+  await tap('Show me')
+  visit.back()
+  expect(picture()).toBe(midway)
+  await tap('Back one')
+  expect(picture()).toBe(start)
+  await tap('Add wood','Ring','Hear clue')
+  expect(find('Ring').disabled).toBe(true)
+  expect(find('Add wood').disabled).toBe(true)
+  expect(menu.querySelector('.hotspot')).toBeNull()
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('Feast time!'))
+  expect(menu.querySelector('.feast-before').textContent).toContain('Fire went out')
+  expect(menu.textContent).toContain('Now · Add wood → Ring · Feast time!')
+  expect(menu.querySelector('.feast-art #honey')).toBeTruthy()
+  await tap('Make a supper','Steps 0','Embers 0','Try supper')
+  expect(find('Ring')).toBeUndefined()
+  expect(find('Add wood')).toBeUndefined()
+  expect(find('Retry')).toBeUndefined()
+  await tap('Teach Pip')
+  expect(find(step)).toBeUndefined()
+  expect(menu.querySelector('.feast-rules .chosen')).toBeNull()
+  expect(menu.textContent).toContain('Feast time!')
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('runs the child’s action, marks skipped and waiting cards and tests the unchanged program twice',async()=>{
+  const {tap,menu,find,speak,write}=open(lighted())
+  await tap(supper,'Teach Pip')
+  const chosen=()=>menu.querySelector('.feast-rules .chosen').textContent
+  expect(chosen()).toContain('Ring')
+  expect(menu.querySelector('.waiting').textContent).toContain('Waits')
+  await tap(step,'Hear clue')
+  expect(chosen()).toContain('Add wood')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('Add wood waited'))
+  await tap(step,'Supper 2',step)
+  expect(menu.textContent).toContain('Fire went out')
+  expect(find(step).disabled).toBe(true)
+  await tap('Swap rules','Add first rule','Last ember')
+  expect(find('Use rule').disabled).toBe(true)
+  await tap('Ring','Use rule',step)
+  expect(menu.querySelectorAll('.waiting')).toHaveLength(2)
+  expect(menu.textContent).toContain('Fire went out')
+  expect(menu.querySelector('.dock-trace').textContent).toContain('Pip ran Last ember → Ring')
+  await tap('Edit first rule','Last step','Use rule',step,step,'Supper 1',step,'Hear clue')
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('Pip ran Last step → Ring'))
+  await tap(step)
+  expect(find(step).disabled).toBe(true)
+  expect(find('Supper 1').getAttribute('aria-description')).toContain('Pip solved')
+  expect(menu.querySelector('.dock-trace').textContent).toContain('Last step → Ring')
+  expect(menu.textContent).toContain('One program fed both suppers!')
+  await tap('Edit first rule','Remove rule',step)
+  expect(menu.textContent).toContain('Shadow on the path')
+  await tap('Back one','Play by hand','Ring','Add wood')
+  expect(menu.textContent).toContain('Feast time!')
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('swallows only the immediate same-place retap after a feast panel switch',async()=>{
+  const {tap,menu,find}=open(lighted())
+  await tap(supper)
+  function click(label,time,x=80,detail=1){
+    const event=new MouseEvent('click',{bubbles:true,clientX:x,clientY:100,detail})
+    Object.defineProperty(event,'timeStamp',{value:time})
+    find(label).dispatchEvent(event)
+  }
+  click('Teach Pip',100)
+  click(step,200,84)
+  expect(find('Back one').disabled).toBe(true)
+  click(step,215)
+  expect(find('Back one').disabled).toBe(false)
+  click('Play by hand',300)
+  click('Back one',415)
+  expect(find('Ring').disabled).toBe(true)
+  click('Teach Pip',500)
+  click('Add first rule',550,120)
+  await tap('Last ember','Add wood')
+  click('Use rule',700)
+  click('Swap rules',810)
+  expect(menu.querySelector('.chosen').textContent).toContain('Ring')
+  click(step,830)
+  click(step,870)
+  expect(menu.textContent).toContain('Feast time!')
+  click('Play by hand',900)
+  click('Ring',1200)
+  expect(find('Ring').disabled).toBe(true)
+  click('Teach Pip',1300)
+  click(step,1310,80,0)
+  expect(find('Back one').disabled).toBe(false)
+})
+
+it('parks a guest, an unfinished edit, the maker and the real job across a feast',async()=>{
+  vi.useFakeTimers()
+  const g=lighted()
+  g.river.tried=1
+  assign(g.river,'wood',{repeat:true,target:3})
+  const {tap,menu,find,write,milestone,read}=open(g)
+  await tap(make,...fogFirst,...program,...solve)
+  const author=menu.innerHTML
+  await tap('Welcome them','Teach Pip','Add first rule','Last step')
+  visit.back()
+  expect(find('Add first rule')).toBeTruthy()
+  visit.back()
+  expect(menu.innerHTML).toBe(author)
+  await tap(pass,'Teach Pip','If fog Watch')
+  const edit=menu.innerHTML
+  await tap(supper,'Make a supper','Embers 1','Back to crossing')
+  expect(menu.innerHTML).toBe(edit)
+  await tap('Cancel',...program,fuel)
+  const guest=menu.innerHTML
+  await tap(supper,'Ring','Add wood')
+  await vi.advanceTimersByTimeAsync(8000)
+  visit.back()
+  expect(menu.innerHTML).toBe(guest)
+  visit.back()
+  expect(menu.innerHTML).toBe(author)
+  expect(read()).toStrictEqual(g)
+  expect(write).not.toHaveBeenCalled()
+  expect(milestone).not.toHaveBeenCalled()
+  await tap('Back to dock',supper)
+  expect(find('Back one').disabled).toBe(true)
+  await tap('Back to dock')
+  await vi.advanceTimersByTimeAsync(2700)
+  expect(read().wood).toBe(1)
+})
+
+it('hides the feast when the dock is dark or Busy Night is off',()=>{
+  expect(open(lighted(),false).find(supper)).toBeUndefined()
+  visit.stop()
+  expect(open({...morning(),river:river()}).find(supper)).toBeUndefined()
 })

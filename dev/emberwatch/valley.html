@@ -256,6 +256,72 @@ dialog .brand{justify-content:center;margin:6px auto 20px}small{display:block;ma
  .maker .hand button{flex-direction:column}
  .maker .forecast>*{font-size:12px}
 }
+.outing:has(.feast){padding:8px}
+.outing:has(.feast) .bar{margin:5px auto;gap:7px}
+.outing:has(.feast) button{min-width:48px;padding:6px 9px}
+.outing:has(.feast) .night-head h2{order:0;width:auto;font-size:clamp(17px,3.6vw,23px)}
+.arrival{width:62px;height:28px}
+.feast{align-items:start;margin:6px auto;gap:8px}
+.feast .hearth{position:relative}
+.feast .feast-art{display:block;width:100%;height:auto;border-radius:11px}
+.feast .hotspot{position:absolute;top:25%;left:15%;width:20%;height:45%;color:transparent;background:none;box-shadow:none;border:none;overflow:hidden;font-size:0}
+.feast .hotspot.wood{top:37%;left:69%;width:24%;height:49%}
+.feast .hotspot:is(:hover,:active,:focus-visible){background:#fff1a617;outline:2px dashed var(--sun)}
+.feast-meters{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px auto}
+.feast-meters span,.feast-rules span,.feast-set span{display:flex;align-items:center;justify-content:center;gap:4px}
+.feast-meters span{font-size:17px;border-radius:9px;min-height:39px;background:#1a4447;color:#b3ffe6}
+.feast-meters .urgent{background:#593c33;color:#ffde9c}
+.feast-meters .warn{background:#673344;color:#ffc7bb}
+.feast-meters svg,.feast .hand svg{width:30px;height:30px}
+.feast .dock-trace{line-height:1.26;gap:3px;align-content:center;min-height:calc(4lh + 9px)}
+.feast .feast-before{color:#daefff}
+.feast button{flex:auto}
+.feast .feasts button{padding:6px 4px}
+.feast .dock-caption{font-family:inherit;font-size:17px;padding:5px 0}
+.feast .dock-tools{background:linear-gradient(#214550,#17353e)}
+.feast .hand button{background:linear-gradient(#59446e,#393259);border:2px solid #c7a1ef}
+.feast .hand button+button{background:linear-gradient(#79402c,#592d29);border-color:#ffa153}
+.feast .feast-set span{min-width:110px}
+.feast-rules{display:grid;gap:5px;margin-bottom:7px}
+.feast-rules div{display:grid;grid-template-columns:1.5fr 20px 1fr .8fr;align-items:center;min-height:38px;border:2px solid #426370;border-radius:10px;background:#122d3c;color:#c4dce4}
+.feast-rules span:first-child{justify-content:flex-start;padding-left:4px}
+.feast-rules .waiting{color:#baf3fa;background:#1e4a5c;border-color:#63a7bc}
+.feast-rules .chosen{color:#ffe69b;background:#594433;border-color:#ffce63}
+.feast-rules span:last-child{font-weight:800}
+@media(min-width:736px) and (max-height:620px){
+ .outing:has(.feast){padding:5px}
+ .outing:has(.feast) .bar{margin:4px auto;gap:5px}
+ .feast .dock-caption{font-size:15px;padding:3px}
+ .feast .dock-scene{padding:5px}
+ .feast .hearth{max-width:84dvh;margin:auto}
+ .feast-rules div{min-height:34px}
+}
+@media(max-width:735px){
+ .feast .dock-tools{margin-top:6px}
+ .feast .hearth{max-width:52dvh;margin:auto}
+ .feast-rules div{min-height:34px}
+}
+@media(max-width:520px){
+ .outing:has(.feast) .night-head h2{order:-1;width:100%}
+ .feast-meters span{font-size:14px}
+ .feast-meters svg{width:21px}
+ .feast-rules div{font-size:13px}
+ .feast-rules svg{width:18px}
+ .outing:has(.feast) .feasts button{padding:5px}
+ .arrival{display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+ .feast .flicker{animation:flicker .58s alternate infinite ease-in-out}
+ .feast .spark{animation:feast-shine .9s alternate infinite}
+ .feast .chime{transform-origin:0 -28px;animation:chime .25s ease-in-out 3 alternate}
+ .feast .guests,.arrival .guests,.feast .creep{animation:approach .62s ease-out}
+ .feast .seated{animation:seat .72s ease-out}
+ @keyframes flicker{to{transform:scale(.91,1.09) skewX(-4deg)}}
+ @keyframes chime{from{transform:rotate(-22deg)}to{transform:rotate(22deg)}}
+ @keyframes approach{from{transform:translateX(-14px)}50%{transform:translate(-7px,-4px)}}
+ @keyframes seat{from{transform:translate(-24px,18px)}50%{transform:translate(-12px,2px)}}
+ @keyframes feast-shine{from{opacity:.35}to{opacity:1}}
+}
 </style>
 <main>
  <header>
