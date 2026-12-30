@@ -38,15 +38,17 @@ export function team({save,draw,speak,back}){
       if((t.book?.length??0)<capacity)button(r,'Keep card',()=>book.name(t,draft))
       else note('Notebook full. Remove a card to make room.')
     }
+    const stocked=draft.to>=60&&t.crew.lights.includes(draft.to)
+    if(stocked)note('This post already has a log. Choose another stop to deliver.')
     button(r,'Apply',()=>save(t=>{
       t.crew.plan={...draft}
       t.crew.paused=false
       return 'Helpers ready! Walk or tap Step.'
-    },reset),true,!test?.success)
+    },reset),!stocked,!test?.success||stocked)
     button(r,'Cancel',()=>{reset();draw()})
     button(r,'Hear',()=>speak('Pip gathers one log per step, up to '+draft.keep+'. As soon as there are '+draft.load+', the courier carries them to '+title(draft.to)+' and stops.'))
   }
-  function jobs({t,pos,row,button,note,river}){
+  function jobs({t,pos,row,button,note,river,island}){
     const c=t.crew
     if(!c){
       if(pos===land.landing){
@@ -67,6 +69,7 @@ export function team({save,draw,speak,back}){
     if(c.plan){
       const {to,load,keep}=c.plan
       note((c.paused?'Paused':'Pip stops at '+keep)+' · 📦 '+load+' → '+title(to))
+      if(to>=60&&c.lights.includes(to))note('Already stocked. This job will still use logs. Stop job to keep them.')
       button(r,'Step',()=>save(crewTurn),true,c.paused)
       button(r,c.paused?'Resume':'Pause crew',()=>save(t=>{
         t.crew.paused=!t.crew.paused
@@ -79,7 +82,7 @@ export function team({save,draw,speak,back}){
       }))
     }else{
       if(t.book)button(r,'📖 Notebook',()=>{browsing=true;book.browse(0)})
-      button(r,'Teach a delivery',()=>edit({to:land.pier,keep:2,load:2}),true)
+      button(r,'Teach a delivery',()=>edit({to:land.pier,keep:2,load:2}),!island||t.isle.lit!==3)
     }
   }
   return {lesson,jobs,reset,get editing(){return !!draft||browsing}}

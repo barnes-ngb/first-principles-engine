@@ -1,3 +1,5 @@
+import {boatCalls} from './trailBoatScreen.js'
+import {rescued} from './outing.js'
 import {woods,starCount,explore,startTrail,cols,rows,path} from './trail.js'
 import {bank,bankLabel,barriers,land} from './trailBank.js'
 import {meadow} from './trailMeadow.js'
@@ -7,11 +9,10 @@ import {crewTurn} from './trailCrew.js'
 import {workshop} from './trailWorkshop.js'
 import {forest,hero,x,y} from './trailArt.js'
 
-// The river owns the dialog and the save barrier. Only the current walk is
-// transient. Every milestone goes through the village's original operation id.
+// Practice and walks are transient. Village milestones use the river save barrier.
 export function openTrail({screen,menu,button,bar,add,read,change,home,draw,speak,status,back}){
   let pos=woods.home, info='', timer, busy=false, map=false
-  let riverside=false, island=false
+  let riverside=false, island=false, boats=null
   const crew=team({save,draw,speak,back})
   const shop=workshop({save,draw})
   const state=()=>read().trail??startTrail()
@@ -61,6 +62,8 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
     const walked=route.length>0
     info=''
     busy=true
+    // The old location's actions cannot travel with the walker.
+    board.nextElementSibling.inert=true
     const step=()=>{
       if(!board.isConnected||document.hidden){stop();return}
       if(!route.length){stop();enter(walked);return}
@@ -79,6 +82,7 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
   }
   function show(){
     stop()
+    if(boats){boats.show();return}
     const t=state()
     const head=screen(island?'Twinlight Island':riverside?'Riverbend':'Whispering Woods')
     button(head,'← Village',home)
@@ -102,9 +106,14 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
       if(map)travel(t,row())
       else if(crew.editing)crew.lesson({t,note,row,button})
       else{
+        if(island&&t.isle.lit===3)button(row(),'Boat Calls',()=>{
+          boats=boatCalls({screen,menu,button,bar,add,draw,speak,find:back,
+            canTeach:rescued(read().river),leave:()=>{boats=null;draw()}})
+          draw()
+        },true)
         if(island)shore({t,pos,note,row,button,save,info,leave:()=>go(land.landing,true),speak})
         else shop.actions({b:t.bank,button,row,note,pos,bridge:read().river.bridge,info})
-        if(!shop.draft)crew.jobs({t,pos,row,button,note,river:read().river})
+        if(!shop.draft)crew.jobs({t,pos,row,button,note,river:read().river,island})
         if(!island&&!shop.draft&&t.crew){
           if(pos===land.landing)button(row(),'Sail to Twinlight',()=>{
             if(t.isle)go(quay,true,true)
@@ -153,5 +162,7 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
     }
     menu.scrollTop=0
   }
-  return {show,stop,back(){if(busy){stop();draw()}else if(crew.editing){crew.reset();draw()}else if(shop.draft){shop.reset();draw()}else if(map){map=false;draw()}else back()}}
+  return {show,stop(){stop();boats?.stop()},suspend(){boats?.stop()},back(){
+    if(boats){boats.back();return}
+    if(busy){stop();draw()}else if(crew.editing){crew.reset();draw()}else if(shop.draft){shop.reset();draw()}else if(map){map=false;draw()}else back()}}
 }

@@ -12,7 +12,7 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
     clearTimeout(timer)
     timer=undefined
   }
-  const hidden=()=>{pausePip();if(!document.hidden&&!busy&&!stopped)draw()}
+  const hidden=()=>{pausePip();night?.suspend?.();if(!document.hidden&&!busy&&!stopped)draw()}
   document.addEventListener('visibilitychange',hidden)
   function stop() {
     night?.stop?.()
