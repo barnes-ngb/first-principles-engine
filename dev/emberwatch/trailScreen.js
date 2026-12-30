@@ -2,7 +2,7 @@ import {woods,starCount,explore,startTrail,cols,rows,path} from './trail.js'
 import {bank,bankLabel,barriers,land} from './trailBank.js'
 import {meadow} from './trailMeadow.js'
 import {team} from './trailTeam.js'
-import {harbor,quay,water,shore,shoreLabel} from './trailIsland.js'
+import {harbor,quay,water,shore,shoreLabel,shoreTarget} from './trailIsland.js'
 import {crewTurn} from './trailCrew.js'
 import {workshop} from './trailWorkshop.js'
 import {forest,hero,x,y} from './trailArt.js'
@@ -143,9 +143,10 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
       const i=woods.stars.indexOf(n)
       const label=island?shoreLabel(n):riverside?bankLabel(n,t.bank):n===woods.home?'Cottage':n===woods.lookout?'Walk to lookout':
         i>=0?'Spark '+(i+1):woods.rocks.includes(n)?'Tree '+(n+1):'Step '+(n+1)
-      const el=button(board,'',()=>move(n,board),false,map||crew.editing)
-      if(!riverside&&n===woods.lookout-cols)el.onclick=e=>{
-        if(board.isConnected&&!map)move(e.offsetY>el.clientHeight/2?woods.lookout:n,board)
+      const el=button(board,'',()=>move(island?shoreTarget(n):n,board),false,map||crew.editing)
+      const roof=(!riverside&&n===woods.lookout-cols)||(island&&n===38)
+      if(roof&&!map&&!crew.editing)el.onclick=e=>{
+        if(board.isConnected&&!map)move(e.detail&&e.offsetY>el.clientHeight*.56?n+cols:n,board)
       }
       el.setAttribute('aria-label',label)
       if(pos===n)el.setAttribute('aria-current','location')

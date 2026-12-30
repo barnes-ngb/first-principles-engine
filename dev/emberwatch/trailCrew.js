@@ -52,7 +52,9 @@ export function crewTurn(t){
     t.bank.wood-=load
     light(t,to)
     c.plan=null
-    return 'Delivered '+load+' to '+title(to)+(to>=60?'! Fit the lens at the post.':'! Look for the glow.')
+    const lit=to>=60&&(t.isle?.lit&(to===60?1:2))
+    const message=to<60?'Look for the glow.':lit?'The light is shining.':'Fit the lens at the post.'
+    return 'Delivered '+load+' to '+title(to)+'! '+message
   }
   if(t.bank.wood<keep){
     t.bank.wood++

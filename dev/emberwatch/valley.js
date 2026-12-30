@@ -227,7 +227,8 @@ function invitation(){
  if(!outing||trial||g.phase==='night'||menu.open||expedition||conflict)return
  clearMove()
  const dock=busyNight && g.river?.dock
- panel(dock?'The lighted dock':'The Lost Courier',dock?
+ panel(dock?'The lighted dock':'The Lost Courier',trails?
+  'Explore the woods and build by the river, or follow Pip’s story. Discoveries save to your account. The village clock waits here.':dock?
   'A boat needs your light! Play Pip’s Busy Night or explore the river. Save big discoveries to your account as you go?':'Follow Pip’s letters to the river. Pip works only at the river. Your village clock waits here. Save big discoveries to your account as you go?',[
   ['Follow Pip & save',()=>start(false),'gold'],
   ...(trails?[[world.trail?'Explore & save':'Explore the woods & save',()=>start(true),'gold']]:[]),

@@ -69,6 +69,7 @@ export function workshop({draw,save}){
     if(draft){paint({b,button,row,pos,note});return}
     const clue=pos===land.raft?'The stream brings more driftwood.':
       pos===land.pier?(bridge?'Bridge ready! Cross to the yellow flag.':'Repair for two logs or use the stones upstream.'):
+      pos===land.landing&&!b.wood?'Find driftwood in the pile west of the river.':
       pos===land.landing?'You made it! Try building a riverside shed.':
       b.wood<2?'Tap the logs beside the water.':bridge?'Try a shed or mark a garden path.':'Follow the path to the hammer.'
     note(info||clue,'trail-clue').setAttribute('role','status')

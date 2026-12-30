@@ -16,7 +16,13 @@ export function validIsland(t){
   return [0,1,2,3].includes(glass)&&[0,1,2,3].includes(lit)&&
     posts.every(p=>!(lit&p.bit)||((glass&p.bit)&&t.crew.lights.includes(p.id)))
 }
+// The ferry and Sun roof extend over otherwise impassable water.
+export function shoreTarget(n){
+  return n===30?quay:n===6?16:n
+}
 export function shoreLabel(n){
+  if(n===30)return 'Ferry boat'
+  if(n===6)return 'Sun roof'
   const post=posts.find(p=>p.n===n)
   const lens=posts.find(p=>p.lens===n)
   return post?title(post.id):lens?lens.stone+' glass':n===quay?'Ferry':n===logs?'Beach logs':
