@@ -7,7 +7,7 @@ export const fox = `<g fill="#52273a">
  <path d="M-4-14h2v4h-2zM5-14h2v4H5zM0-9h4v2H0z"/>
  <path fill="#843542" d="M-11-9h7v6h-3v-2h-2v2h-2z"/><path fill="#ffba49" d="M-9-8h3v2h-3z"/>
 </g>`
-function traveler(x,y) {
+export function traveler(x,y) {
   return `<g transform="translate(${x} ${y})"><ellipse rx="14" ry="4" fill="#173c4177"/>
     <path fill="#332940" d="M-8 0v-12h-3v-10h4v-5H7v5h4v10H8V0H3v-3h-6v3z"/>
     <path fill="#8360ba" d="M-6-4v-10h-3v-7h4v-4H5v4h4v7H6v10z"/>
