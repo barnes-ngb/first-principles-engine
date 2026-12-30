@@ -1,4 +1,5 @@
 import {land,parts,costs,planBuild} from './trailBank.js'
+import {relocate} from './trailCrew.js'
 import {cell} from './trail.js'
 
 export function workshop({draw,save}){
@@ -46,6 +47,7 @@ export function workshop({draw,save}){
       const r=row()
       const result=cell(to)?planBuild(b,pos,draft):null
       if(result?.next)button(r,'Place here',()=>save(t=>{
+        relocate(t,from,to)
         t.bank=result.next
         return parts[piece]+(from===null?' built!':' moved!')
       },reset),true)
@@ -53,6 +55,7 @@ export function workshop({draw,save}){
         button(r,'Remove…',()=>choose({...draft,to:null,remove:true}),false,draft.remove)
         if(draft.remove)button(r,'Remove '+parts[piece]+' · no refund',()=>save(t=>{
           const bits=t.bank.lots.split('')
+          relocate(t,from,null)
           bits[from]='.'
           t.bank.lots=bits.join('')
           return parts[piece]+' removed'

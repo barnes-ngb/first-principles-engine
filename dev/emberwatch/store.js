@@ -1,4 +1,5 @@
 import { DAY, NIGHT, morning, marks } from './rules.js'
+import { validCrew } from './trailCrew.js'
 import { validBank } from './trailBank.js'
 import { validTrail } from './trail.js'
 import { validRiver } from './outing.js'
@@ -12,6 +13,7 @@ export function restore(source) {
   const g = structuredClone(source)
   requireValid(g && validGarden(g) && validRiver(g) && validTrail(g))
   if (g.trail && Object.hasOwn(g.trail,'bank')) requireValid(validBank(g.trail.bank))
+  requireValid(validCrew(g.trail))
   if (g?.schema === 1) {
     g.schema = 2
     g.ruleRevision ??= 0

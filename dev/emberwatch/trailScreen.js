@@ -1,6 +1,8 @@
 import {woods,starCount,explore,startTrail,cols,rows,path} from './trail.js'
 import {bank,bankLabel,barriers,land} from './trailBank.js'
 import {meadow} from './trailMeadow.js'
+import {team} from './trailTeam.js'
+import {crewTurn} from './trailCrew.js'
 import {workshop} from './trailWorkshop.js'
 import {forest,hero,x,y} from './trailArt.js'
 
@@ -9,6 +11,7 @@ import {forest,hero,x,y} from './trailArt.js'
 export function openTrail({screen,menu,button,bar,add,read,change,home,draw,speak,status,back}){
   let pos=woods.home, info='', timer, busy=false, map=false
   let riverside=false
+  const crew=team({save,draw,speak,back})
   const shop=workshop({save,draw})
   const state=()=>read().trail??startTrail()
   function stop(){
@@ -16,6 +19,7 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
     busy=false
   }
   function go(n,bankSide=false){
+    crew.reset()
     riverside=bankSide
     shop.reset()
     stop()
@@ -33,8 +37,12 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
       return message
     },true,()=>{info=message;after?.()})
   }
-  function enter(){
-    if(riverside){draw();return}
+  function enter(walked){
+    if(riverside){
+      if(walked&&state().crew?.plan&&!state().crew.paused)save(crewTurn)
+      else draw()
+      return
+    }
     const message=explore({...state()},pos)
     if(message)save(t=>explore(t,pos))
     else {if(pos===woods.home)info='Home again!';draw()}
@@ -48,11 +56,12 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
       draw()
       return
     }
+    const walked=route.length>0
     info=''
     busy=true
     const step=()=>{
       if(!board.isConnected||document.hidden){stop();return}
-      if(!route.length){stop();enter();return}
+      if(!route.length){stop();enter(walked);return}
       pos=route.shift()
       board.querySelector('.walker').style.transform='translate('+x(pos)+'px,'+y(pos)+'px)'
       timer=setTimeout(step,matchMedia('(prefers-reduced-motion: reduce)').matches?0:110)
@@ -71,11 +80,11 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
     const head=screen(riverside?'Riverbend':'Whispering Woods')
     button(head,'← Village',home)
     button(head,'River',back)
-    button(head,'Fast travel',()=>{shop.reset();map=true;draw()},false,!t.lookout)
+    button(head,'Fast travel',()=>{crew.reset();shop.reset();map=true;draw()},false,!t.lookout)
     const panel=add('div','','trail')
     const board=document.createElement('div')
     board.className='ground'
-    board.innerHTML='<svg aria-hidden="true" viewBox="0 0 400 240" shape-rendering="crispEdges">'+(riverside?meadow(t.bank,read().river.bridge,shop.draft):forest(t))+hero(pos)+'</svg>'
+    board.innerHTML='<svg aria-hidden="true" viewBox="0 0 400 240" shape-rendering="crispEdges">'+(riverside?meadow(t.bank,read().river.bridge,shop.draft,t.crew):forest(t))+hero(pos)+'</svg>'
     panel.append(board)
     const desk=add('div','','trail-tools')
     panel.append(desk)
@@ -88,8 +97,10 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
     if(riverside){
       note('Driftwood '+t.bank.wood+' / 5 · '+status(),'trail-count')
       if(map)travel(t,row())
+      else if(crew.editing)crew.lesson({t,note,row,button})
       else{
         shop.actions({b:t.bank,button,row,note,pos,bridge:read().river.bridge,info})
+        if(!shop.draft)crew.jobs({t,pos,row,button,note,river:read().river})
         if(!shop.draft&&pos===land.entrance)button(row(),'Walk to woods',()=>go(woods.lookout))
       }
     }else{
@@ -118,7 +129,7 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
       const i=woods.stars.indexOf(n)
       const label=riverside?bankLabel(n,t.bank):n===woods.home?'Cottage':n===woods.lookout?'Walk to lookout':
         i>=0?'Spark '+(i+1):woods.rocks.includes(n)?'Tree '+(n+1):'Step '+(n+1)
-      const el=button(board,'',()=>move(n,board),false,map)
+      const el=button(board,'',()=>move(n,board),false,map||crew.editing)
       if(!riverside&&n===woods.lookout-cols)el.onclick=e=>{
         if(board.isConnected&&!map)move(e.offsetY>el.clientHeight/2?woods.lookout:n,board)
       }
@@ -127,5 +138,5 @@ export function openTrail({screen,menu,button,bar,add,read,change,home,draw,spea
     }
     menu.scrollTop=0
   }
-  return {show,stop,back(){if(busy){stop();draw()}else if(shop.draft){shop.reset();draw()}else if(map){map=false;draw()}else back()}}
+  return {show,stop,back(){if(busy){stop();draw()}else if(crew.editing){crew.reset();draw()}else if(shop.draft){shop.reset();draw()}else if(map){map=false;draw()}else back()}}
 }

@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Button, Paper, Stack, Typography } from '@mui/material'
+import { crewSummary } from './trailCrew.js'
 import { trailSummary } from './trail.js'
 export const StudioSession = createContext(null)
 
@@ -25,6 +26,7 @@ function summary({world:g}, detailed=false) {
         'Wood '+plan.target+(plan.repeat?' keep stocked':' once'):name==='watch'?'Ring '+plan.when:'Flash '+plan.first),
       ...(q.lamps!=null?['Dock lights '+q.lamps.toString(2).padStart(4,'0')]:[]))
   }
+  if (g.trail?.crew) details.push(crewSummary(g.trail))
   if (g.trail) details.push(trailSummary(g.trail,detailed))
   if (g.garden) {
     const layout = rule => (rule.stamp==='moon'?'Moon':'Sun')+' at '+rule.then+
