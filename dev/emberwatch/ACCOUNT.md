@@ -1,5 +1,11 @@
 # Emberwatch account continuity · FEAT-253
 
+## Keep My Crossing · FEAT-270
+
+At the lighted dock the optional river.crossing holds one name, four weather cards, Pip’s settings and either a courier card or null for manual steering. The child chooses Keep and confirms any replacement. Rehearsal starts fresh and ignores hand assists. Guests receive only the weather. No practice progress, hours or rewards are added.
+
+Deploy a compatible reader first with VITE_EMBERWATCH_CROSSING unset. Preserve the other existing Emberwatch switches. Only after checking the reader can round-trip an old and a new world, enable VITE_EMBERWATCH_CROSSING=true alongside outing and Busy Night. Roll back to that compatible reader with writing disabled. Pre-FEAT-270 builds reject villages with a kept crossing. Avoid clearing local data or starting a replacement village. Verify retry on lost sync, conflict handling and the same boat on a second device before release.
+
 Local engineering trial with synthetic identities only. Use the separate [browser-only fixture](README.md) for the earlier simulated account. Neither trial imports preview games, enables family access or changes the ordinary app’s game list.
 
 ## Firefly Trails · FEAT-259

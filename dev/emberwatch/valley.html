@@ -406,6 +406,16 @@ dialog .brand{justify-content:center;margin:6px auto 20px}small{display:block;ma
  @keyframes moor{from{transform:translate(var(--dx),55px)}}
  @keyframes veer{from{transform:translateX(var(--dx))}}
 }
+.kept-boat .dock-tools{display:grid;gap:8px;overflow-wrap:anywhere}
+.kept-boat input{display:block;box-sizing:border-box;width:100%;margin-top:4px;border:2px solid #85b5b4;border-radius:10px;background:#102333;color:#fff8d1;padding:10px;font: bold 18px Georgia,serif}
+.kept-boat .dock-trace{padding:10px;background:#10302f;color:#a8f3d5;border-radius:12px}
+.outing .night-head h2{overflow-wrap:anywhere;min-width:0}
+@media(min-width:736px) and (max-height:550px){
+ .maker:has(.boat-actions) .dock-scene .inlet{max-height:23dvh}
+ .maker:has(.boat-actions) .dock-tools .bar{margin:3px auto}
+ .maker:has(.boat-actions) .dock-tools .pip-state{margin:3px auto}
+ .maker:has(.boat-actions) .dock-tools button{min-height:44px;padding:4px 7px}
+}
 </style>
 <main>
  <header>

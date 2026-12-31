@@ -6,7 +6,7 @@ import { assign, crossings, defaults, distance, finished, finishStock, guide, li
 import { scene } from './riverScene.js'
 import { busyDock } from './busyDock.js'
 
-export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyNight,trails,explore:walkIn,atIsland}) {
+export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyNight,trails,explore:walkIn,atIsland,keepCrossing,openKept}) {
   let site='wood', notice='', teacher=null, timer, busy=false, stopped=false
   let saved='On this tablet', night=null
   function pausePip(){
@@ -343,7 +343,8 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
         draw()
       }
       button(head,'⛵ Pip’s Busy Night',()=>openDock('night'),!low)
-      button(head,'Make a crossing',()=>openDock('maker'),!low)
+      button(head,'Make a crossing',()=>keepCrossing?openBook(false):openDock('maker'),!low)
+      if(keepCrossing&&q.crossing)button(head,'⛵ My crossing',()=>openBook(true))
       button(head,'Welcome Feast',()=>openDock('feast'),!low)
     }
     const clues={
@@ -412,7 +413,12 @@ export function openRiver({menu,read,write,leave,close,visit,speak,blocked,busyN
       },2600)
     }
   }
-  if(trails&&walkIn)walk(atIsland)
+  function openBook(kept){
+    night=busyDock({screen,menu,button,bar,add,draw,speak,back:toRiver,read,change,status:()=>saved},kept?'kept':'create')
+    draw()
+  }
+  if(keepCrossing&&openKept&&read().river?.crossing)openBook(true)
+  else if(trails&&walkIn)walk(atIsland)
   else draw()
   function toRiver(){
     night?.stop?.()

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Button, Paper, Stack, Typography } from '@mui/material'
 import { crewSummary } from './trailCrew.js'
+import { crossingSummary } from './crossing.js'
 import { trailSummary } from './trail.js'
 export const StudioSession = createContext(null)
 
@@ -15,6 +16,7 @@ function summary({world:g}, detailed=false) {
   if (g.river) {
     const q=g.river
     details.push(q.dock?'Dock lit':q.beacon && q.steps===3?'Courier home':'Lost Courier')
+    if(q.crossing)details.push(detailed?crossingSummary(q.crossing):'⛵ '+q.crossing.name)
     const dockRule = rule => 'Night '+rule.night+' · Fetch below '+rule.below+(rule.shadow?', shadow first → '+rule.shadow:'')
     if (q.routine) details.push('Busy Night · '+dockRule(q.routine))
     if (detailed && q.previous) details.push('Restore dock · '+dockRule(q.previous))

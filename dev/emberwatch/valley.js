@@ -228,19 +228,21 @@ function invitation(){
  if(!outing||trial||g.phase==='night'||menu.open||expedition||conflict)return
  clearMove()
  const dock=busyNight && g.river?.dock
+ const keepCrossing=busyNight && import.meta.env.VITE_EMBERWATCH_CROSSING==='true'
  const move=trails&&nextMove(g,true)
  const island=trails && g.trail?.isle
  panel(dock?'The lighted dock':'The Lost Courier',trails?
   (move?.clue??'Explore the woods or follow Pip’s story.')+' Discoveries save to your account. Time pauses here.':dock?
   'A boat needs your light! Play Pip’s Busy Night or explore the river. Save big discoveries to your account as you go?':'Follow Pip’s letters to the river. Pip works only at the river. Your village clock waits here. Save big discoveries to your account as you go?',[
   ...(island?[['Visit Twinlight',()=>start(true,true),move?.island?'gold':'']]:[]),
+  ...(keepCrossing&&g.river?.crossing?[['⛵ My crossing',()=>start(false,false,true)]]:[]),
   ['Follow Pip & save',()=>start(false),move?.island||move?.explore||move?.home?'':'gold'],
   ...(trails?[[world.trail?'Explore & save':'Explore the woods & save',()=>start(true),move?.explore?'gold':'']]:[]),
   ...(move&&trails?[['Hear clue',()=>speak(move.clue)]]:[]),
   [move?.home?'Back to village':'Later',closePanel,move?.home?'gold':'']
  ])
- function start(explore,atIsland=false){
-   expedition=openRiver({menu,visit,speak,leave,busyNight,trails,explore,atIsland,close:()=>{expedition=null;closePanel();swap(world)},
+ function start(explore,atIsland=false,openKept=false){
+   expedition=openRiver({menu,visit,speak,leave,busyNight,trails,explore,atIsland,keepCrossing,openKept,close:()=>{expedition=null;closePanel();swap(world)},
     read:()=>world,write:next=>{if(!checkpoint(next))return false;g=world=next;return true},
     blocked:()=>stopped||conflict})
  }
