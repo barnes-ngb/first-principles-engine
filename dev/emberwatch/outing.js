@@ -1,3 +1,5 @@
+import { validCrossing } from './crossing.js'
+
 // The river is an optional extension. Absence on an older save is meaningful.
 export const jobs = ['wood','guide','watch']
 export const defaults = {
@@ -20,6 +22,10 @@ export function validRiver(g) {
   const q = g.river
   if (!record(q)) return false
   const model=river()
+  if(Object.hasOwn(q,'crossing')){
+    if(!q.dock||!validCrossing(q.crossing))return false
+    model.crossing=q.crossing
+  }
   if(q.replay)model.replay=true
   // Only an explicit Apply adds the routine. An older world stays byte-compatible.
   if(Object.hasOwn(q,'routine')){

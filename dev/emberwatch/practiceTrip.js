@@ -47,14 +47,14 @@ const fogDemo={below:2,fog:'fetch',shadow:''}
 
 // Only drawing and navigation capabilities cross this boundary. The dock's
 // own turns, test eligibility and unsaved editor stay parked in busyDock.
-export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,guest=false,weather=nights[1],lesson=false}){
+export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,guest=false,weather=nights[1],lesson=false,book}){
   const {screen,menu,button,add,line,tile,draw,speak}=tools
   let rule={...original}, route=maker?{sky:weather,goal:2}:crossings[0]
-  let mode=guest||lesson?'play':maker?'design':'intro', edit, child, selected=null
+  let mode=guest||lesson||book?.play?'play':maker?'design':'intro', edit, child, selected=null
   let turns=[], blocked=null, inspect=null, priorSky=null
   const previous=new Map()
   const canTeach=maker&&!guest
-  let card=lesson?{empty:true,bring:true}:null, automatic=lesson, draft=null
+  let card=lesson?{empty:true,bring:true}:book?.card??null, automatic=Boolean(card), draft=null
   function teachCourier(){
     draft={...card}
     draw()
@@ -188,7 +188,7 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
     const help=line(panel)
     button(help,'Show me',()=>{mode='example';draw()})
     button(help,'Pass the puzzle',()=>openCopy(true))
-    tile(panel,'Practice clears when you leave.','pip-state')
+    tile(panel,book?'Keep a copy before leaving.':'Practice clears when you leave.','pip-state')
   }
 
   function back(){
@@ -248,7 +248,7 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
       invite?hint+' '+offer:
       (reviewing?'Turn '+(inspect+1)+'. '+names[step.sky]+'. Pip chose '+actions[step.action]+
         (step.action==='fetch'?' and used a can.':' and left the shelf alone.')+' '+(step.miss||step.fuel+' fuel left.'):hint)
-    const head=screen((lesson?'Courier example':guest?'Puzzle turn':maker?'Make a crossing':'Work beside Pip')+' · Practice')
+    const head=screen(book?book.title:(lesson?'Courier example':guest?'Puzzle turn':maker?'Make a crossing':'Work beside Pip')+' · Practice')
     head.classList.add('night-head')
     const leave=canTeach?switchButton:button
     leave(head,backLabel,()=>{window.speechSynthesis?.cancel();exit()})
@@ -308,6 +308,11 @@ export function practiceTrip(tools,{exit,backLabel,source,original,maker=false,g
     }else{
       tile(trace,guest?'Guide both travelers in 4 turns. You go first!':'Bring fuel → 1 can on the shelf')
       tile(trace,'Fetch uses 1 can · Watch leaves it')
+    }
+    if(book&&!draft&&!edit&&!reviewing&&(designing||mode==='play')){
+      const boat=line(left,'bar boat-actions')
+      switchButton(boat,'Keep my crossing',()=>book.keep(route.sky,rule,card),done||!!blocked)
+      boat.append(feast)
     }
     if(draft){
       courierEditor(tools,panel,draft,{

@@ -295,6 +295,44 @@ it('keeps two named programs and a single transfer across devices, lost reply an
   expect(b.open(confirmed).world).toStrictEqual(next)
 })
 
+it('keeps a single crossing across lost replies, two devices, stale edits and a sibling',async()=>{
+  const {river}=await import('./outing')
+  const {crossing}=await import('./crossing')
+  const a=device(),b=device(sessionStorage)
+  const old={...morning(),river:{...river(),beacon:true,steps:3,route:'fog',mile:5,dock:true,
+    routine:{night:3,below:1,shadow:'watch'},previous:{night:1,below:2,shadow:''}}}
+  const visit=a.open(await a.inspect())
+  visit.save(old)
+  expect(await visit.milestone()).toBe(true)
+  const before=records.get(a.accountKey)
+  const boat=crossing('Sun','S.G.',{below:2,shadow:'watch',fog:'fetch'},{fetch:true,bring:true})
+  const next={...old,river:{...old.river,crossing:boat}}
+  visit.save(next)
+  fault='lost'
+  expect(await visit.milestone()).toBe(false)
+  const accepted=records.get(a.accountKey)
+  const size=records.size
+  fault='none'
+  expect(await visit.milestone()).toBe(true)
+  expect(records.size).toBe(size)
+  expect(records.get(a.accountKey)).toStrictEqual(accepted)
+  expect(records.get(a.accountKey+'/operations/'+before.id).world).toStrictEqual(old)
+  const second=b.open(await b.inspect())
+  expect(second.world).toStrictEqual(next)
+  const replacement={...next,river:{...next.river,crossing:{...boat,sky:'GS..',courier:null}}}
+  second.save(replacement)
+  expect(await second.milestone()).toBe(true)
+  visit.save({...next,wood:1,taken:1})
+  await expect(visit.milestone()).rejects.toThrow('stale')
+  expect(records.get(a.accountKey+'/operations/'+accepted.id).world).toStrictEqual(next)
+  const conflict=await a.inspect()
+  expect(conflict.conflict).toBe(true)
+  expect(a.open(await a.resolve(conflict,false)).world).toStrictEqual(replacement)
+  const sibling=accountStore({repository:accountRepository({...options,childId:'b'}),
+    storage:()=>localStorage,allowed:options.allowed})
+  expect((await sibling.inspect()).local).toBeNull()
+})
+
 it('retires a river visit when another device advances after a lost milestone reply',async()=>{
   const a=device(),b=device(sessionStorage)
   const one=a.open(await a.inspect())

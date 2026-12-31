@@ -3,6 +3,7 @@ import { decision, nights, names, actions, cost } from './dockRules.js'
 import { practiceTrip } from './practiceTrip.js'
 import { waiting } from './tripPicture.js'
 import { welcomeFeast } from './welcomeFeast.js'
+import { crossingDock } from './crossingDock.js'
 
 export { decision, nights }
 const example={below:2,shadow:''}
@@ -109,6 +110,7 @@ export function busyDock({screen,menu,button,bar,add,read,change,home,back,draw,
     }
   }
   const tools={screen,menu,button,add,line,tile,draw,speak}
+  if(entry==='create'||entry==='kept')return crossingDock(tools,entry,{read,change,status,back})
   if(entry==='feast')return welcomeFeast(tools,back,'Back to dock')
   if(entry==='maker')trip=practiceTrip(tools,{
     maker:true,exit:back,backLabel:'Back to dock',
