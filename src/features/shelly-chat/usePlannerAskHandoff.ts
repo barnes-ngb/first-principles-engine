@@ -728,7 +728,6 @@ export function usePlannerAskHandoff(deps: PlannerAskHandoffDeps): PlannerAskHan
     //
     // Idempotent, so the StrictMode double-invoke and every later pass of this
     // effect are no-ops: React bails out of a set to the value it already holds.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the readiness signal itself; see the note above
     setRestoreSettled(true)
 
     if (generation === null) return

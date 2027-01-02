@@ -1,106 +1,145 @@
-# Code Health Report — 2026-09-28
+# Code Health Report — 2026-12-28
 
-## Reproducible historical snapshot
+**In short:** The build and all tests pass. The mechanical doc gaps are fixed, and compatible security updates are applied. Nine items need a person; the first is a safety check that misses three collections.
 
-Corrected October 5 under owner-authorized maintenance. Revision **12ad312b1586437979a6a46cf9d91eb0288aa74b**; as-of **2026-09-28** at UTC midnight. This is a historical survey, not the present app size or a new family assessment.
+The previous report was the September 28 snapshot (corrected October 5), so growth below covers about three months.
 
-Run from the repository using Node 22:
+## Metrics
+
+Revision **87c173912ddb72d104b4689bc922624f50dbbca7**, as of **2026-12-28** (UTC midnight). Reproduce from the repository, with full Git history and Node 22:
 
 ```text
-node scripts/health-census.mjs --rev=12ad312b1586437979a6a46cf9d91eb0288aa74b --as-of=2026-09-28
-npx vitest run scripts/health-census.test.mjs
+node scripts/health-census.mjs --rev=87c173912ddb72d104b4689bc922624f50dbbca7 --as-of=2026-12-28
 ```
 
-Tracked .ts/.tsx under src and functions/src; Git blob LF lines; .test/.spec test filenames. CURRENT Markdown rows deduplicated by path; age from last reachable commit timestamp, UTC midnight; age is not proof of staleness. Full Git history is required; missing indexed documents are reported explicitly. Working-tree edits, generated output and dependencies do not affect the snapshot. Commit count includes only history reachable from the named revision, so later audit commits do not shift it.
+| Metric | 2026-09-28 | 2026-12-28 |
+| --- | ---: | ---: |
+| TypeScript lines (src and functions/src) | 382731 | 533266 |
+| Commits reachable from pinned revision | 3783 | 4310 |
+| Test source files in those roots | 724 | 914 |
+| Unique CURRENT Markdown documents | 74 | 82 |
+| CURRENT documents last touched more than 30 days earlier | 42 | 80 |
 
-| Metric | Value |
-| --- | ---: |
-| TypeScript lines (src and functions/src) | 382731 |
-| Commits reachable from pinned revision | 3783 |
-| Test source files in those roots | 724 |
-| Unique CURRENT Markdown documents | 74 |
-| CURRENT documents last touched more than 30 days earlier | 42 |
+Scope: tracked `.ts`/`.tsx` under `src` and `functions/src`, Git blob LF lines, `.test`/`.spec` filenames. This audit's own commits are not included. Firestore collection helpers: 56, checked against the docs by `npm run docs:check`. Chat task types: 22. Cloud Functions exported from `functions/src/index.ts`: 30.
 
-The previous ad-hoc survey is superseded. Root Vitest's executed file total below includes its own configured scope and is not identical to the source-root filename census. Cross-cycle growth percentages and unpinned route/export counts have been removed instead of implying comparability. Existing architecture census and documentation checks remain the tools for their respective counts.
-
-### Largest TypeScript files, including tests
-
-| File | Lines |
-| --- | ---: |
-| `src/features/planner-chat/PlannerChatPage.tsx` | 3942 |
-| `functions/src/ai/chat.ts` | 3108 |
-| `src/features/records/records.logic.test.ts` | 3027 |
-| `src/features/shelly-chat/useShellyChatActions.logic.test.ts` | 2936 |
-| `src/features/books/BookEditorPage.tsx` | 2433 |
-| `src/features/planner-chat/chatPlanner.logic.test.ts` | 2350 |
-| `functions/src/ai/tasks/shellyChat.test.ts` | 2296 |
-| `src/features/quest/useQuestSession.ts` | 2275 |
-| `functions/src/ai/evaluate.ts` | 2106 |
-| `src/features/today/TodayPage.tsx` | 1952 |
-| `src/features/workshop/WorkshopPage.tsx` | 1928 |
-| `functions/src/ai/tasks/shellyChat.ts` | 1919 |
-| `src/features/avatar/MyAvatarPage.tsx` | 1897 |
-| `src/features/progress/CurriculumTab.tsx` | 1857 |
-| `src/features/today/TodayChecklist.tsx` | 1841 |
-
-### Oldest indexed CURRENT documents
-
-Age measures the last reachable commit timestamp, not content accuracy or product relevance. The list is a review aid; stable reference documents may appropriately remain untouched.
-
-| Document | Age in whole days |
-| --- | ---: |
-| `ENGINE_V2.md` | 208 |
-| `KNOWLEDGE_MINE_BRIEF.md` | 189 |
-| `WEEKLY_CONUNDRUM_ARC.md` | 183 |
-| `first-principles-system-review.md` | 173 |
-| `HERO_HUB_ANIMATION_TUNING.md` | 173 |
-| `STONEBRIDGE_BIBLE.md` | 173 |
-| `WORKBOOK_ACTIVITYCONFIG_BACKFILL.md` | 173 |
-| `SCRIPT_CONVENTIONS.md` | 169 |
-| `investigations/backend-reliability-assessment.md` | 168 |
-| `DESIGN_SKIP_SYSTEM_V2_2026-04-09.md` | 159 |
-| `EVALUATION_METHODOLOGY_2026-04.md` | 134 |
-| `EVALUATION_SYSTEM_FULL_SWEEP_2026-05.md` | 133 |
-| `PROFILE_LIMITS_AUDIT.md` | 125 |
-| `DESIGN_MONTHLY_REVIEW_BOOK.md` | 124 |
-| `design-pass-v1/copy-pass-audit.md` | 124 |
-
-## Historical build observations
-
-The following results are retained from the original September 28 audit at the pinned revision. They were reported by that audit, not rerun by this documentation correction. Current PR checks are separate.
+## Build Status
 
 | Check | Status | Notes |
-|-------|--------|-------|
-| **Build** | ✅ PASS | `tsc -b && vite build` clean (~20s). Fresh sandbox — `npm ci` at root and in `functions/` required (not a repo issue). |
-| **Lint** | ⚠️ 3 WARNINGS | 0 errors; same 3 `react-hooks/exhaustive-deps` warnings as every prior cycle (`EvaluateChatPage.tsx:296`, `useQuestSession.ts:850`, `useQuestSession.ts:2129`, all involving `sessionTimer`). `eslint . --fix` made no changes. Not mechanically fixable without reviewing timer semantics. |
-| **Tests (root)** | ✅ PASS | **10,391 passing, 0 failing, 1 skipped** (725 test files, `src/` + `functions/src/` combined via root `vite.config.ts`'s test block). The one skip is the opt-in `docs:ledger-sweep` probe (does not run in `npx vitest run` by design). |
-| **Tests (functions/)** | ✅ PASS | 1,538 passing, 0 failing (69 test files) — functions' own `vitest.config.ts` (real deps, no Anthropic/OpenAI/firebase-admin stubs) |
-| **TypeScript** | ✅ PASS | `npm run build` (`tsc -b`) + a standalone `npx tsc --noEmit -p tsconfig.app.json` both clean; no orphaned imports |
-| **`npm run docs:check`** | ✅ PASS | All HARD checks pass (ledger IDs, index resolution, ledger anchors, collection-count spans, evidence kinds, day-write routing, ledger-status, ledger-status-contradiction). 10 SOFT warnings — see the historical follow-up findings below, identical shape to last cycle. |
-| **npm audit (prod, root)** | ⚠️ 1 moderate | `fflate` (ReDoS-adjacent infinite-loop on malformed ZIP64) — unchanged from last cycle. Fix available via `npm audit fix` (non-breaking); not applied per policy (Rule 8: moderate-only → note, don't fix). |
-| **npm audit (prod, functions)** | ⚠️ 3 moderate | `qs`/`body-parser`/`express` transitive chain — unchanged from last cycle. Fix available via `npm audit fix` (non-breaking); not applied per policy. |
-| **npm audit (full, root)** | ⚠️ 16 vulnerabilities (1 low, 13 moderate, 2 high) | **Flat vs. last cycle.** The 2 high are dev-dependency-only (confirmed by the `--omit=dev` scan above showing only 1 moderate). Fix requires `--force` (breaking) for the dev-only remainder. Low priority per policy. |
-| **npm audit (full, functions)** | ⚠️ 11 vulnerabilities (9 moderate, 2 high) | **Flat vs. last cycle.** Same pattern — highs are dev-only (`firebase-functions-test` chain). Requires `--force` (breaking). Low priority per policy. |
+| --- | --- | --- |
+| Build | PASS | `tsc -b && vite build` |
+| Lint (root) | PASS, 1 warning | 0 errors; see item 7 |
+| Lint and type check (functions) | PASS | No warnings |
+| Tests (root) | PASS | 14,583 passing, 0 failing, 1 skipped, in 919 files |
+| Tests (functions) | PASS | 1,963 passing in 83 files |
+| Firestore rules suite | PASS | 46 passing in 4 files. Run with firebase-tools 15.40.0, because this sandbox has Java 21 and the current firebase-tools needs Java 25. CI already uses Java 25. |
 
----
+The root and functions suites ran on `main` before any change and again with this branch's code and dependency changes, with the same counts. The rules suite ran only with the changes.
 
-## Findings retained for follow-up
+## Doc Accuracy
 
-- The jsPDF split reduced the initial chunk; those bytes still load on demand. Main-chunk size and total emitted JavaScript are different measurements. No new bundle measurement was made in this correction.
-- CLAUDE.md references today/captureRowWrite.ts, while the implementation is dayChecklistRowWrite.ts. Correct that reference in a separately scoped documentation pass.
-- evaluate.ts grew during weekly-review reliability work. Decomposition remains a design proposal, not an implemented maintenance fix.
-- Current-doc age alone cannot establish staleness. Review content before replacing or retiring a document.
-- Existing lint warnings need timer-semantics review; no automatic production fix or dependency upgrade was attempted.
-- Dead-export analysis was not completed by the original audit. No dead-code cleanup is claimed.
-- The prior missing committed survey derivation is resolved by health-census.mjs. Synthetic tests cover parsing/date/line-count boundaries; repository output is pinned to the revision and date above.
+| Check | Result |
+| --- | --- |
+| `npm run docs:check` | All hard checks pass; 11 soft warnings. |
+| Navigation (`AppShell.tsx` against MASTER_OUTLINE) | Build Studio and Stonebridge were missing from both menus. Fixed. |
+| Task types | `pageCheck` was missing from SYSTEM_PROMPTS, CLAUDE.md and one MASTER_OUTLINE list. Fixed. |
+| Cloud Functions | `blockMuncherAsk` was missing from CLAUDE.md and SYSTEM_PROMPTS. Fixed. |
+| Collections | Three have no CLAUDE.md row. **Not fixed**: see item 1 below. |
+| Unindexed docs | None. |
+| Named files that do not exist | Only names the docs describe as removed or external (for example `components/ChildSelector.tsx`, `scanAdvance.ts`, `AGENTS.md`), and `CreativeTimeLog.tsx`, `QuickCaptureSection.tsx` and its test in MASTER_OUTLINE's history table. No action needed. |
+| Orphaned imports | None; the TypeScript build passes. |
 
-No application behavior, stored records, permissions, protected calculations, merge policy or deployment changed in this report.
+## Issues Found
 
-## Additional historical follow-up findings
+### Auto-Fixed
 
-These observations are retained from the original audit, not reverified as current defects by this correction:
+- MASTER_OUTLINE: scale table re-pinned to this revision, both navigation lists, and the task-type list.
+- SYSTEM_PROMPTS: `pageCheck` added to the registry diagram, model table, slice table and task handlers; `blockMuncherAsk` added to the standalone functions.
+- CLAUDE.md: `blockMuncherAsk` added and the function count moved from 29 to 30; `pageCheck` added to its task lists.
+- Dependencies: compatible security updates at the root and in `functions/`, no `--force`. Lockfiles only; no `package.json` changed. Details under Dependency Notes.
 
-- TodayPage, CurriculumTab and DevAdminTab were flagged for possible inclusion in CLAUDE.md technical-debt notes. Decide based on responsibility and maintainability, not a line-count threshold alone.
-- ShellyChatPage was not remeasured in that audit; its earlier reported size disagreed with the Stable description. chat.ts and BookEditorPage also had prose size references needing reconciliation. No new size claim is made here.
-- Soft documentation checks identified raw Firestore references in ArmorTab and DevAdminTab; remote timeout/finally concerns in AvatarPhotoUpload, generateFace, monthly-review DiagnosticPanel/GenerateNowDialog/MonthlyReviewReader, FoundationsDiagPanel and AvatarAdminTab; and an image-downscale concern in PortfolioPage.
-- The silent-catch census remained a report-only follow-up. Inspect individual error paths before changing behavior; no blanket catch rewrite is authorized.
+### Needs Human Attention
+
+1. **The duplicate-child delete check does not look at three Build Studio credit collections.** `buildStudioCreditReceipts`, `buildStudioCreditDays` and `buildStudioCreditJobs` are missing from `PROBED_COLLECTIONS` in `src/features/settings/ghostChildDocs.ts`. The Dev tab uses that list to decide that nothing references a duplicate child before offering to delete it. The practical risk looks small, because a credited version also leaves a `buildStudioVersions` document, which is checked. The guard test missed it because it compares the list with CLAUDE.md's collection table, and these collections are not in that table either. Adding the rows alone fails `ghostChildDocs.completeness.test.ts`, so the rows and the code change must land together. This audit does not change feature code.
+2. **Dependency advisories remain that need a breaking upgrade.** Production, root: 4 high, all from `@grpc/grpc-js` inside `firebase` 12; the fix is Firebase 13. Production, functions: none. Both projects also have 2 critical advisories in development tools (`tinypool` and `vitest`), which need Vitest 5.
+3. **`useQuestSession.ts` has nearly doubled** (2275 to 4205 lines) and is now the largest file. `BuildStudioEditor.tsx` (3576) is new since the last report, and `KnowledgeMinePage.tsx` crossed 2,000 lines (now 2227). See Decomposition Candidates.
+4. **CLAUDE.md is out of date in places this routine may not rewrite.** Its Known Technical Debt sizes are old for several files (`useQuestSession.ts` is listed at 2,275 lines, `ShellyChatPage.tsx` at 647 against 1151 now), and Project Structure has no entry for `src/features/build-studio/` or `src/features/review/`.
+5. **Some ledger rows look stale.** FEAT-246, FEAT-247, FEAT-248 and UX-502 still read LOCAL CANDIDATE, while PRs #1984, #1989 and #1998 with matching titles have merged. `BLOCK_MUNCHER_ASK.md` is likewise indexed as a local candidate.
+6. **Automated PRs are piling up.** At the time of this run, 13 were open (counted by hand from GitHub): eight architecture audits (#1928, #1942, #1971, #1992, #1993, #1999, #2002, #2008) and five test-coverage PRs (#1970, #1991, #2000, #2001, #2007). The architecture audit is titled monthly but opens a PR most weeks.
+7. **Lint warnings.** One `react-hooks/exhaustive-deps` warning remains at `StickerLibraryTab.tsx:374`; it needs a person to check the hook. ESLint `--fix` removed one unused disable comment in `usePlannerAskHandoff.ts` (a comment only, no behavior change).
+8. **Bundle.** The main chunk is 4,747.11 kB (1,420.08 kB gzip) before the dependency update and 4,749.49 kB (1,420.96 kB gzip) after it. Three.js is still in it; splitting it is an architecture decision (ARCH-08).
+
+9. **`analyzeEvaluationPatterns` sends its prompt without the charter.** CLAUDE.md says charter values go into every system prompt, but `functions/src/ai/tasks/analyzePatterns.ts` calls Claude directly and never loads them. Decide whether to add the charter or record the exception.
+
+`docs:check` also gives soft warnings. New since the last report: `blockMuncherAskClient.ts` (a callable with no `finally` in reach) and `BeforeWorkPageCheckDialog.tsx` (an image input with no downscale call in the file). Both are heuristics and need a look before any change.
+
+STALE-CHECK: 80 of 82 CURRENT documents are untouched for more than 30 days. Age does not prove a document is wrong. The oldest are listed below. Human: verify each is still accurate, or mark it STALE.
+
+| Document | Age in days |
+| --- | ---: |
+| `ENGINE_V2.md` | 299 |
+| `KNOWLEDGE_MINE_BRIEF.md` | 280 |
+| `WEEKLY_CONUNDRUM_ARC.md` | 274 |
+| `HERO_HUB_ANIMATION_TUNING.md` | 264 |
+| `STONEBRIDGE_BIBLE.md` | 264 |
+| `WORKBOOK_ACTIVITYCONFIG_BACKFILL.md` | 264 |
+| `first-principles-system-review.md` | 264 |
+| `SCRIPT_CONVENTIONS.md` | 260 |
+| `investigations/backend-reliability-assessment.md` | 259 |
+| `DESIGN_SKIP_SYSTEM_V2_2026-04-09.md` | 250 |
+| `EVALUATION_METHODOLOGY_2026-04.md` | 225 |
+| `EVALUATION_SYSTEM_FULL_SWEEP_2026-05.md` | 224 |
+| `PROFILE_LIMITS_AUDIT.md` | 216 |
+| `DESIGN_MONTHLY_REVIEW_BOOK.md` | 215 |
+| `design-pass-v1/copy-pass-audit.md` | 215 |
+
+## Largest Files
+
+Top 15, tests included, from the census script.
+
+| File | Lines | 2026-09-28 |
+| --- | ---: | ---: |
+| `src/features/quest/useQuestSession.ts` | 4205 | 2275 |
+| `src/features/planner-chat/PlannerChatPage.tsx` | 4051 | 3942 |
+| `src/features/build-studio/BuildStudioEditor.tsx` | 3576 | not in the last top 15 |
+| `functions/src/ai/chat.ts` | 3131 | 3108 |
+| `src/features/records/records.logic.test.ts` | 3027 | 3027 |
+| `src/features/build-studio/BuildStudioEditor.behavior.test.tsx` | 3025 | not in the last top 15 |
+| `src/features/shelly-chat/useShellyChatActions.logic.test.ts` | 2936 | 2936 |
+| `src/features/quest/useQuestSession.saveRecovery.test.tsx` | 2801 | not in the last top 15 |
+| `src/features/shelly-chat/plannerAskHandoff.route.test.tsx` | 2585 | not in the last top 15 |
+| `src/features/books/BookEditorPage.tsx` | 2505 | 2433 |
+| `src/features/planner-chat/chatPlanner.logic.test.ts` | 2350 | 2350 |
+| `functions/src/ai/tasks/shellyChat.test.ts` | 2296 | 2296 |
+| `src/features/quest/KnowledgeMinePage.tsx` | 2227 | not in the last top 15 |
+| `src/features/avatar/stonebridge/useStonebridgeProgress.recovery.test.ts` | 2136 | not in the last top 15 |
+| `src/features/build-studio/arcadeBridge.test.ts` | 2127 | not in the last top 15 |
+
+## Decomposition Candidates
+
+Non-test files over 2,000 lines: `useQuestSession.ts` (4205), `PlannerChatPage.tsx` (4051), `BuildStudioEditor.tsx` (3576), `chat.ts` (3131), `BookEditorPage.tsx` (2505), `KnowledgeMinePage.tsx` (2227), `evaluate.ts` (2106) and `dataReviewExport.logic.ts` (2058). `LogWorkCard.tsx` (1683) is new since the last report and worth watching.
+
+## Dead Exports
+
+These `src/core` exports have no other reference in `src`, `functions/src` or `scripts`, tests included. Verify before removing.
+
+`DRIVER_KEYS_HAVE_PROJECTION_SLOTS`, `findActivityConfigByCurriculum`, `resolveBookCreator`, `BUILD_STUDIO_CREDIT_SOURCE_LABEL`, `SUPPORT_LEVEL_ORDER`, `ScheduleBlockLabel`, `PIECE_POSITIONS`, `weekPlanSchema`, `parseDateInput`, `measureAsync`, `SKIN_REGIONS`
+
+## Charter Alignment
+
+Every handler in the chat task registry references the charter or `buildContextForTask`. The standalone `analyzeEvaluationPatterns` function references neither (item 9 above). `transcribeAudio.ts` has no system prompt.
+
+## Test Coverage by Feature
+
+Feature folders with no test file: `auth`, `login`, `not-found`, `planner` and `ui-preview`. `engine` and `review` have one each. Every other feature folder has at least seven.
+
+## Dependency Notes
+
+| Production advisories | Before | After |
+| --- | --- | --- |
+| Root | 1 critical, 7 high, 3 moderate | 4 high |
+| Functions | 3 critical, 4 high, 9 moderate | 0 |
+
+- **Root:** the full `npm audit fix` also moved `firebase` from 12.11 to 12.19. That cleared no advisory, and the main chunk with it was 4,979.50 kB, so `firebase` stays at 12.11.0 and only the packages with a compatible fix were updated. The remaining advisories are the same either way. Runtime packages that moved: `zod` (4.3.6 to 4.6.7), `react-router` and `react-router-dom` (7.18.2 to 7.18.8), `dompurify`, `fflate`, `protobufjs`, `set-cookie-parser`, `websocket-driver` and `websocket-extensions`.
+- **Functions:** plain `npm audit fix`, run twice. The runtime packages that moved are transitive, including `express`, `proxy-addr`, `body-parser`, `qs`, `@grpc/grpc-js`, `protobufjs` and `google-auth-library`.
+- **Major upgrades available:** `firebase` 13, `firebase-admin` 14, `firebase-functions` 7, `@mui/material` 9, `vite` 8, `vitest` 5, `eslint` 10, `typescript` 7, `@anthropic-ai/sdk` 1 and `openai` 7. None were attempted.
+- CLAUDE.md says `npm run test:rules` needs Java 21+. The current firebase-tools needs Java 25, so that line should change.
